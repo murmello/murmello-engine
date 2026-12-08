@@ -1,0 +1,19 @@
+{
+  "name": "@murmello/drivers",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/main.mjs --banner:js=\"import { createRequire as murmelloRequire } from 'node:module'; const require = murmelloRequire(import.meta.url);\""
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.336",
+    "@murmello/contract": "*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "esbuild": "0.28.2"
+  }
+}
