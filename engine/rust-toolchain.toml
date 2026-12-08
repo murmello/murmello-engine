@@ -1,0 +1,5 @@
+# The toolchain the engine is built with: pinned, so every build is the same.
+[toolchain]
+channel = "1.99.0"
+profile = "minimal"
+components = ["clippy", "rustfmt"]
