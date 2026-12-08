@@ -1,0 +1,2112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Murmello conversation protocol",
+  "$defs": {
+    "Answer": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "answer"
+        },
+        "approval": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "option": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "answers": {
+          "description": "For an approval with `questions`: an answer to each of them, in place of `option`",
+          "$ref": "#/$defs/QuestionAnswers"
+        }
+      },
+      "required": [
+        "type",
+        "approval"
+      ],
+      "additionalProperties": false
+    },
+    "AnsweredEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "answered"
+        },
+        "id": {
+          "type": "string"
+        },
+        "option": {
+          "type": "string",
+          "description": "The option’s id; or, answered another way, words for it (a question’s answer)"
+        },
+        "by": {
+          "type": "string",
+          "description": "Who answered: the caller the app opened the conversation as (`owner`, or `remote` for another of the person’s computers), else the connection’s id; `log` or `runtime` when it was answered elsewhere"
+        },
+        "answers": {
+          "description": "What its questions were answered, each by its id; a secret question’s answer is never here",
+          "$ref": "#/$defs/QuestionAnswers"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "option",
+        "by"
+      ]
+    },
+    "AppMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/Hello"
+        },
+        {
+          "$ref": "#/$defs/Prompt"
+        },
+        {
+          "$ref": "#/$defs/Steer"
+        },
+        {
+          "$ref": "#/$defs/Answer"
+        },
+        {
+          "$ref": "#/$defs/Cancel"
+        },
+        {
+          "$ref": "#/$defs/ModeChoice"
+        },
+        {
+          "$ref": "#/$defs/ModelChoice"
+        },
+        {
+          "$ref": "#/$defs/ContextAsk"
+        },
+        {
+          "$ref": "#/$defs/McpAsk"
+        },
+        {
+          "$ref": "#/$defs/McpAct"
+        },
+        {
+          "$ref": "#/$defs/PanelAsk"
+        },
+        {
+          "$ref": "#/$defs/AsideAsk"
+        },
+        {
+          "$ref": "#/$defs/TasksAsk"
+        },
+        {
+          "$ref": "#/$defs/TaskStop"
+        },
+        {
+          "$ref": "#/$defs/Unqueue"
+        },
+        {
+          "$ref": "#/$defs/SendNow"
+        },
+        {
+          "$ref": "#/$defs/Rewind"
+        }
+      ]
+    },
+    "Approval": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "match": {
+          "description": "What the action is, by a hash of it: the same action asked again (after a restart) has the same one",
+          "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ApprovalOption"
+          }
+        },
+        "questions": {
+          "description": "Set when the agent asks the person something rather than leave to do something. An app that reads them answers them all at once (`answer` with `answers`, where `state.accepts` lists `answer.answers`). The `options` are for an app that doesn’t: each choice of a single question that takes one, and `in-chat`, which leaves the answer to the person’s next message",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Question"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "options"
+      ]
+    },
+    "ApprovalEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "approval"
+        },
+        "approval": {
+          "$ref": "#/$defs/Approval"
+        }
+      },
+      "required": [
+        "kind",
+        "approval"
+      ]
+    },
+    "ApprovalOption": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "allow_once",
+            "allow_always",
+            "reject_once",
+            "reject_always",
+            "other"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "kind"
+      ]
+    },
+    "AsideAsk": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "aside"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "AsideMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "aside"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+        },
+        "text": {
+          "type": "string",
+          "description": "The answer, as Markdown"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "text"
+      ]
+    },
+    "BackgroundTask": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "`shell`, `agent`, or the runtime’s own word for it"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "The command it runs, or what a subagent was asked"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "done",
+            "failed",
+            "stopped"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "An ISO 8601 time, in UTC"
+        },
+        "endedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "An ISO 8601 time, in UTC"
+        },
+        "output": {
+          "description": "Its last lines, where the runtime says them",
+          "type": "string",
+          "maxLength": 4000
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "status"
+      ]
+    },
+    "Cancel": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "cancel"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "ClearedEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "cleared"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    "Command": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "hint": {
+          "type": "string"
+        },
+        "builtin": {
+          "description": "The runtime’s own command, not one a skill or plugin adds",
+          "type": "boolean"
+        },
+        "aliases": {
+          "description": "Other names it answers to, typed the same way",
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "name",
+        "description"
+      ]
+    },
+    "CommandEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "command"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "The command as typed, up to its first space: `/usage`"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "text"
+      ]
+    },
+    "ContextAsk": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "context"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "ContextUsage": {
+      "type": "object",
+      "properties": {
+        "used": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "parts": {
+          "description": "What fills it, as its runtime says it, once asked (`context`): its instructions, tools, notes, messages",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "used",
+                  "free",
+                  "buffer"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "tokens",
+              "kind"
+            ]
+          }
+        },
+        "files": {
+          "description": "The notes it read in (CLAUDE.md and the like), each with its tokens",
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 4096
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "path",
+              "tokens"
+            ]
+          }
+        },
+        "skills": {
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "name",
+              "tokens"
+            ]
+          }
+        },
+        "servers": {
+          "description": "The tools of each MCP server it has, their tokens",
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "name",
+              "tokens"
+            ]
+          }
+        }
+      },
+      "required": [
+        "used",
+        "size"
+      ]
+    },
+    "DeltaMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "delta"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "message",
+            "thought"
+          ]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "kind",
+        "text"
+      ]
+    },
+    "Effort": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "Entry": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/UserEntry"
+        },
+        {
+          "$ref": "#/$defs/MessageEntry"
+        },
+        {
+          "$ref": "#/$defs/CommandEntry"
+        },
+        {
+          "$ref": "#/$defs/ThoughtEntry"
+        },
+        {
+          "$ref": "#/$defs/ToolEntry"
+        },
+        {
+          "$ref": "#/$defs/ToolUpdateEntry"
+        },
+        {
+          "$ref": "#/$defs/PlanUpdate"
+        },
+        {
+          "$ref": "#/$defs/ApprovalEntry"
+        },
+        {
+          "$ref": "#/$defs/AnsweredEntry"
+        },
+        {
+          "$ref": "#/$defs/TurnEntry"
+        },
+        {
+          "$ref": "#/$defs/ClearedEntry"
+        },
+        {
+          "$ref": "#/$defs/NoticeEntry"
+        },
+        {
+          "$ref": "#/$defs/SubagentEntry"
+        },
+        {
+          "$ref": "#/$defs/RewoundEntry"
+        }
+      ]
+    },
+    "Event": {
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "n": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "description": "Its number in the log, from 1"
+            },
+            "at": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "An ISO 8601 time, in UTC"
+            }
+          },
+          "required": [
+            "n",
+            "at"
+          ]
+        },
+        {
+          "$ref": "#/$defs/Entry"
+        }
+      ]
+    },
+    "EventMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "event"
+        },
+        "event": {
+          "$ref": "#/$defs/Event"
+        }
+      },
+      "required": [
+        "type",
+        "event"
+      ]
+    },
+    "Hello": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "hello"
+        },
+        "protocol": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "since": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "features": {
+          "description": "What the app reads beyond protocol 1’s first kinds (`conversationFeatures`)",
+          "maxItems": 32,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        }
+      },
+      "required": [
+        "type",
+        "protocol",
+        "since"
+      ],
+      "additionalProperties": false
+    },
+    "McpAct": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "mcp.act"
+        },
+        "server": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "act": {
+          "type": "string",
+          "enum": [
+            "reconnect",
+            "enable",
+            "disable"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "server",
+        "act"
+      ],
+      "additionalProperties": false
+    },
+    "McpAsk": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "mcp"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "McpMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "mcp"
+        },
+        "servers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/McpServer"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "servers"
+      ]
+    },
+    "McpServer": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "description": "`connected`, `failed`, `needs-auth`, `pending` or `disabled`, as the runtime says it"
+        },
+        "tools": {
+          "description": "How many tools it gives the agent, where the runtime says",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "version": {
+          "type": "string"
+        },
+        "error": {
+          "description": "Why it failed, in the runtime’s words",
+          "type": "string"
+        },
+        "type": {
+          "description": "How it is reached: `stdio`, `http`, `sse`, `sdk` …",
+          "type": "string",
+          "maxLength": 40
+        },
+        "scope": {
+          "description": "Where it is set: `user`, `project`, `local`, `plugin` …, as the runtime names it",
+          "type": "string",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "name",
+        "status"
+      ]
+    },
+    "MessageEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "message"
+        },
+        "text": {
+          "type": "string"
+        },
+        "mark": {
+          "description": "The runtime’s own id for this point of its session: present where the conversation can be forked or rewound here",
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ]
+    },
+    "ModeChoice": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "mode"
+        },
+        "mode": {
+          "type": "string",
+          "pattern": "^[a-z][a-z-]{0,31}$"
+        }
+      },
+      "required": [
+        "type",
+        "mode"
+      ],
+      "additionalProperties": false
+    },
+    "ModelChoice": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "model"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "effort": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{1,40}$"
+        },
+        "fast": {
+          "description": "Fast mode on or off, where its runtime has it",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "ModelMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "model"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "efforts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Effort"
+          }
+        },
+        "fast": {
+          "description": "Whether it answers in fast mode; null or absent where its runtime has none",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "later": {
+          "description": "Kept, and the runtime takes it as it next starts, not now",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "model",
+        "effort",
+        "efforts"
+      ]
+    },
+    "ModelsMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "models"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuntimeModel"
+          }
+        },
+        "current": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "models"
+      ]
+    },
+    "ModeMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "mode"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "modes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "description"
+            ]
+          }
+        },
+        "later": {
+          "description": "Kept, and the runtime takes it as it next starts, not now",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "mode",
+        "modes"
+      ]
+    },
+    "NoticeEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "notice"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "agent_stopped",
+            "resume_refused",
+            "agent_failed",
+            "agent_retrying",
+            "turn_interrupted",
+            "turn_resumed",
+            "approval_declined",
+            "servers_restarted",
+            "settings_changed",
+            "setting_left_out",
+            "review_stopped",
+            "messages_dropped",
+            "model_unusable",
+            "runtime_updated",
+            "compacted",
+            "runtime_not_signed_in",
+            "agent_unhealthy"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "runtime": {
+          "description": "The runtime a sign-in notice is about",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "code",
+        "text"
+      ]
+    },
+    "PanelAsk": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "panel"
+        },
+        "name": {
+          "type": "string",
+          "enum": [
+            "usage",
+            "status",
+            "memory",
+            "hooks",
+            "skills",
+            "permissions",
+            "plugins",
+            "sandbox",
+            "output-styles"
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "PanelMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "panel"
+        },
+        "name": {
+          "type": "string",
+          "enum": [
+            "usage",
+            "status",
+            "memory",
+            "hooks",
+            "skills",
+            "permissions",
+            "plugins",
+            "sandbox",
+            "output-styles"
+          ]
+        },
+        "sections": {
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PanelSection"
+          }
+        }
+      },
+      "required": [
+        "type",
+        "name",
+        "sections"
+      ]
+    },
+    "PanelRow": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "value": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "note": {
+          "description": "A word more, drawn smaller: where it is set, when it resets",
+          "type": "string",
+          "maxLength": 500
+        },
+        "meter": {
+          "description": "How full it is, from 0 to 1, drawn as a bar",
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "tone": {
+          "type": "string",
+          "enum": [
+            "good",
+            "warn",
+            "bad"
+          ]
+        }
+      },
+      "required": [
+        "label"
+      ]
+    },
+    "PanelSection": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "rows": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PanelRow"
+          }
+        }
+      },
+      "required": [
+        "rows"
+      ]
+    },
+    "PlanEntry": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+          ]
+        }
+      },
+      "required": [
+        "text",
+        "status"
+      ]
+    },
+    "PlanUpdate": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "plan"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanEntry"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "entries"
+      ]
+    },
+    "ProgressMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "progress"
+        },
+        "message": {
+          "type": "string"
+        },
+        "thought": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "message",
+        "thought"
+      ]
+    },
+    "Prompt": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "prompt"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "PromptSender": {
+      "type": "object",
+      "properties": {
+        "agent": {
+          "type": "string",
+          "pattern": "^agt-[0-9a-f]{12}$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "handle": {
+          "type": "string",
+          "pattern": "^[a-z0-9-]{1,48}$",
+          "description": "Its handle on the board: from its name, made unique on the board. `workspace` for the Workspace agent, which is on none"
+        },
+        "workspace": {
+          "description": "Set when it is the Workspace agent (`workspaceSendMessage`): no line leads back to it, and it reads the answer in the conversation",
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "agent",
+        "name",
+        "handle"
+      ]
+    },
+    "Question": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "header": {
+          "description": "A word or two that name it",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "choices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuestionChoice"
+          },
+          "description": "What it offers; none where only the person’s own words answer it"
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "Several choices may be picked"
+        },
+        "typed": {
+          "type": "boolean",
+          "description": "The person’s own words are an answer too, beside the choices or alone"
+        },
+        "secret": {
+          "description": "What is typed is a secret: shown as one while it is typed, and never said again in the conversation",
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "choices",
+        "multiple",
+        "typed"
+      ]
+    },
+    "QuestionAnswers": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "additionalProperties": {
+        "minItems": 1,
+        "maxItems": 20,
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        }
+      }
+    },
+    "QuestionChoice": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label"
+      ]
+    },
+    "RefusedMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "refused"
+        },
+        "code": {
+          "type": "string",
+          "enum": [
+            "protocol_unsupported",
+            "turn_running",
+            "approval_answered",
+            "approval_unknown",
+            "agent_unavailable",
+            "invalid_message",
+            "mode_invalid",
+            "model_invalid",
+            "forbidden",
+            "rewind_unavailable",
+            "panel_unavailable",
+            "mcp_failed",
+            "aside_unavailable",
+            "task_failed"
+          ]
+        },
+        "reason": {
+          "description": "With `agent_unavailable`: why (starting, ended, `terminal` for a terminal agent, which has none, …); with `mcp_failed`, the runtime’s words",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "code"
+      ]
+    },
+    "Rewind": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "rewind"
+        },
+        "event": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991,
+          "description": "The `user` event to go back to just before; one with a `mark`"
+        },
+        "files": {
+          "type": "boolean",
+          "description": "Its files go back to what they were when that message was sent"
+        }
+      },
+      "required": [
+        "type",
+        "event",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "RewoundEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "rewound"
+        },
+        "after": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The number of the last event still part of the conversation: the events after it and before this one are no longer part of it"
+        },
+        "files": {
+          "type": "string",
+          "enum": [
+            "restored",
+            "kept",
+            "unavailable"
+          ],
+          "description": "restored: the files went back to what they were when the message was sent; kept: they were left as they are; unavailable: they were asked back and could not be"
+        },
+        "changed": {
+          "description": "How many files went back, where the runtime says",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "kind",
+        "after",
+        "files"
+      ]
+    },
+    "RuntimeModel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "efforts": {
+          "description": "The efforts it offers, where its runtime says them; its own default when none is chosen",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,40}$"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
+    "SendNow": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "send-now"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "ServerMessage": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/StateMessage"
+        },
+        {
+          "$ref": "#/$defs/EventMessage"
+        },
+        {
+          "$ref": "#/$defs/DeltaMessage"
+        },
+        {
+          "$ref": "#/$defs/ProgressMessage"
+        },
+        {
+          "$ref": "#/$defs/McpMessage"
+        },
+        {
+          "$ref": "#/$defs/UsageMessage"
+        },
+        {
+          "$ref": "#/$defs/TaskMessage"
+        },
+        {
+          "$ref": "#/$defs/ModeMessage"
+        },
+        {
+          "$ref": "#/$defs/ModelMessage"
+        },
+        {
+          "$ref": "#/$defs/ModelsMessage"
+        },
+        {
+          "$ref": "#/$defs/StartingMessage"
+        },
+        {
+          "$ref": "#/$defs/UnqueuedMessage"
+        },
+        {
+          "$ref": "#/$defs/RefusedMessage"
+        },
+        {
+          "$ref": "#/$defs/PanelMessage"
+        },
+        {
+          "$ref": "#/$defs/AsideMessage"
+        },
+        {
+          "$ref": "#/$defs/TasksMessage"
+        }
+      ]
+    },
+    "StartingMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "starting"
+        },
+        "why": {
+          "description": "update: the runtime was updated; sign-in: the runtime needed its sign-in again",
+          "type": "string",
+          "enum": [
+            "update",
+            "sign-in"
+          ]
+        }
+      },
+      "required": [
+        "type"
+      ]
+    },
+    "State": {
+      "type": "object",
+      "properties": {
+        "protocol": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "agent": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ]
+        },
+        "turn": {
+          "type": "string",
+          "enum": [
+            "idle",
+            "running"
+          ]
+        },
+        "approval": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Approval"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The approval waiting for the person, if any"
+        },
+        "commands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Command"
+          }
+        },
+        "last": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The number of the last event in the log"
+        },
+        "accepts": {
+          "description": "What the agent takes beyond protocol 1’s first messages: `steer` (a message mid-turn), `mode`, `model`, `prompt.id` (an `id` on a prompt or a steer), `answer.answers` (an `answer` to an approval’s questions), `queue` (`unqueue` and `send-now` for the messages `queued` lists), `rewind`, `mcp`, `mcp.act` (an `mcp.act` on one of its MCP servers), `panel` (a `panel` ask), `aside` (a side question), `tasks` (`tasks` and `task.stop`)",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "held": {
+          "description": "How many messages wait for the conversation to be idle (sent with `sendMessage` or `sendAsAgent`, or a steer the turn ended without reading): they go as turns of their own, in the order they came. Absent when none wait; Stop drops them, and a `messages_dropped` notice says so",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "queued": {
+          "description": "The messages handed to the running turn that it has not read yet, oldest first, each by its id (the app’s, or one the engine gave it): the app draws them as waiting, and can take one back (`unqueue`) or send it now (`send-now`). Absent when none wait",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,64}$",
+                "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "text"
+            ]
+          }
+        }
+      },
+      "required": [
+        "protocol",
+        "agent",
+        "turn",
+        "approval",
+        "commands",
+        "last"
+      ]
+    },
+    "StateMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "state"
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        }
+      },
+      "required": [
+        "type",
+        "state"
+      ]
+    },
+    "Steer": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "steer"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+        }
+      },
+      "required": [
+        "type",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "SubagentEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "subagent"
+        },
+        "id": {
+          "type": "string"
+        },
+        "tool": {
+          "description": "The id of the tool call that started it",
+          "type": "string"
+        },
+        "parent": {
+          "description": "The subagent that started it, when one did",
+          "type": "string"
+        },
+        "task": {
+          "type": "string",
+          "description": "What it was asked to do, in a line"
+        },
+        "type": {
+          "description": "Its kind, as the runtime names it",
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "running",
+            "done",
+            "failed",
+            "stopped"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "An ISO 8601 time, in UTC"
+        },
+        "endedAt": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "An ISO 8601 time, in UTC"
+        },
+        "step": {
+          "description": "What it is doing now, in a few words",
+          "type": "string"
+        },
+        "result": {
+          "description": "The first line of its answer, or of its error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "task",
+        "state",
+        "startedAt"
+      ]
+    },
+    "Task": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "summary"
+      ]
+    },
+    "TaskMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task"
+        },
+        "task": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Task"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "type",
+        "task"
+      ]
+    },
+    "TasksAsk": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "tasks"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "additionalProperties": false
+    },
+    "TasksMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "tasks"
+        },
+        "tasks": {
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BackgroundTask"
+          },
+          "description": "The newest first"
+        }
+      },
+      "required": [
+        "type",
+        "tasks"
+      ]
+    },
+    "TaskStop": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "task.stop"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "ThoughtEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "thought"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ]
+    },
+    "ToolEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "tool"
+        },
+        "id": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string",
+          "description": "How it is drawn: read, edit, delete, move, search, execute, think, fetch, switch_mode or other"
+        },
+        "title": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "done",
+            "failed"
+          ]
+        },
+        "summary": {
+          "type": "string"
+        },
+        "detail": {
+          "description": "Its input or output, bounded",
+          "type": "string"
+        },
+        "name": {
+          "description": "The runtime’s own name for the tool (`Bash`, `Edit`, `mcp__server__tool`)",
+          "type": "string",
+          "maxLength": 200
+        },
+        "paths": {
+          "description": "The files it reads or changes, as absolute paths, where the runtime names them",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "command": {
+          "description": "For an `execute` tool, the command it runs, cut to its start",
+          "type": "string",
+          "maxLength": 4000
+        },
+        "input": {
+          "description": "What it was given, as the runtime said it; left out when its JSON is over 16 KB",
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {}
+        },
+        "inputTruncated": {
+          "description": "Its `input` was left out for its size",
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "kind",
+        "id",
+        "tool",
+        "title",
+        "status",
+        "summary"
+      ]
+    },
+    "ToolUpdateEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "tool.update"
+        },
+        "id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "running",
+            "done",
+            "failed"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "paths": {
+          "description": "The files it turned out to read or change (a search’s matches), as absolute paths",
+          "maxItems": 50,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "exitCode": {
+          "description": "For an `execute` tool that ended, the exit code its command said",
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "durationMs": {
+          "description": "How long it ran, in milliseconds: from its call, or the person’s yes to it, to its result",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "published": {
+          "description": "The pages on the web it published, by address, where its result names them",
+          "maxItems": 8,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 2048
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ]
+    },
+    "TurnEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "turn"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "started",
+            "ended"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        },
+        "usage": {
+          "description": "Set on a turn that ended, where its runtime said what it spent",
+          "$ref": "#/$defs/TurnUsage"
+        }
+      },
+      "required": [
+        "kind",
+        "state"
+      ]
+    },
+    "TurnUsage": {
+      "type": "object",
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tokens the model read, outside the cache"
+        },
+        "outputTokens": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991,
+          "description": "Tokens the model wrote"
+        },
+        "cacheReadTokens": {
+          "description": "Tokens the model read from the cache",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "cacheWriteTokens": {
+          "description": "Tokens written to the cache",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "costUsd": {
+          "description": "What the turn cost, in US dollars, as the runtime estimates it; left out where it can’t say",
+          "type": "number",
+          "minimum": 0
+        },
+        "durationMs": {
+          "description": "How long the turn took, in milliseconds",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "model": {
+          "description": "The model that answered last, as the runtime names it",
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "inputTokens",
+        "outputTokens"
+      ]
+    },
+    "Unqueue": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "unqueue"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+        }
+      },
+      "required": [
+        "type",
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "UnqueuedMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "unqueued"
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "The app’s own id for this message, new for each message. The `user` event the message becomes carries it (`ids`): until that event shows, the app keeps the message, and sends it again after a connection it lost. A message whose id was already taken starts nothing: its event is in the log"
+        },
+        "withdrawn": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "type",
+        "id",
+        "withdrawn"
+      ]
+    },
+    "UsageMessage": {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "usage"
+        },
+        "context": {
+          "$ref": "#/$defs/ContextUsage"
+        }
+      },
+      "required": [
+        "type",
+        "context"
+      ]
+    },
+    "UserEntry": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "user"
+        },
+        "text": {
+          "type": "string"
+        },
+        "ids": {
+          "description": "The ids their apps gave the messages this is (a prompt’s or a steer’s `id`; several when messages were read as one): how an app knows its message was taken",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "from": {
+          "description": "Set when the turn was delivered from another agent",
+          "$ref": "#/$defs/PromptSender"
+        },
+        "mark": {
+          "description": "The runtime’s own id for this point of its session: present where the conversation can be forked or rewound here",
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "required": [
+        "kind",
+        "text"
+      ]
+    }
+  }
+}
