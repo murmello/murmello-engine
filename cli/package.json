@@ -1,0 +1,25 @@
+{
+  "name": "@murmello/cli",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "description": "The Murmello engine from the command line, and as an MCP server.",
+  "bin": {
+    "murmello": "./dist/murmello.mjs"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p .",
+    "build": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/murmello.mjs --banner:js=\"#!/usr/bin/env node\nimport { createRequire as murmelloRequire } from 'node:module'; const require = murmelloRequire(import.meta.url);\""
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@murmello/client": "*",
+    "@murmello/contract": "*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "esbuild": "0.28.2"
+  }
+}
