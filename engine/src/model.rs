@@ -149,6 +149,13 @@ pub struct AgentRecord {
     /// its sign-in, in that profile's folder. None on the person's own.
     #[serde(default)]
     pub profile: Option<String>,
+    /// When it ended; none while it hasn't, and again once it is started.
+    #[serde(default)]
+    pub ended_at: Option<String>,
+    /// What its worktree holds while it is ended (`ended::held`): `changes` or `commits`. One that holds either is
+    /// not removed.
+    #[serde(default)]
+    pub unlanded: Option<String>,
 }
 
 /// A profile: a settings folder of a coding agent's own that the engine keeps, for agents to be made on.

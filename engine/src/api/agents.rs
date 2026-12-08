@@ -12,9 +12,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::{Answer, Body, Engine, INVALID_REQUEST, Refusal, Shared, ok};
-use crate::events::Event;
 use crate::model::{AgentRecord, AgentRuntime, AgentState, BaseWord, RuntimeType, Start, WorktreeBase};
-use crate::{drivers, ids, runtimes, terminal_agents, worktree};
+use crate::{drivers, ended, ids, runtimes, terminal_agents, worktree};
 
 const AGENT_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "agent_not_found");
 const BOARD_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "board_not_found");
@@ -248,6 +247,8 @@ pub(super) async fn make(engine: &Engine, request: CreateRequest) -> Result<Agen
         notices: Vec::new(),
         sandbox,
         command,
+        ended_at: None,
+        unlanded: None,
         profile,
     };
     save(engine, &mut agent);
@@ -277,6 +278,8 @@ async fn start(State(engine): Shared, Param(id): Param<String>) -> Answer {
     }
     agent.state = AgentState::Starting;
     agent.reason = None;
+    agent.ended_at = None;
+    agent.unlanded = None;
     save(&engine, &mut agent);
     match drivers::ensure(&engine, &agent).await {
         Ok(()) => {
@@ -306,6 +309,8 @@ async fn start_program(engine: &Engine, id: &str) -> Answer {
     }
     agent.state = AgentState::Starting;
     agent.reason = None;
+    agent.ended_at = None;
+    agent.unlanded = None;
     save(engine, &mut agent);
     match terminal_agents::start(engine, &agent).await {
         Ok(()) => agent.state = AgentState::Idle,
@@ -363,8 +368,9 @@ async fn restart_program(engine: &Engine, id: &str) -> Answer {
     ok(StatusCode::ACCEPTED, json!({ "agent": agent, "when": "now" }))
 }
 
-/// Ends an agent: its driver and its shells stopped; its folder, worktree and conversation stay. A turn running is
-/// stopped first, so it ends as cancelled rather than being continued when the agent is started again.
+/// Ends an agent: its driver and its shells stopped; its folder, worktree and conversation stay, until it has been
+/// ended for `ended::KEPT_DAYS` (`ended::watch`). A turn running is stopped first, so it ends as cancelled rather than
+/// being continued when the agent is started again.
 async fn end(State(engine): Shared, Param(id): Param<String>) -> Answer {
     let _alone = if found(&engine, &id)?.command.is_some() { Some(terminal_agents::lock().await) } else { None };
     let mut agent = found(&engine, &id)?;
@@ -381,6 +387,8 @@ async fn end(State(engine): Shared, Param(id): Param<String>) -> Answer {
         agent.activity = None;
         agent.waiting = None;
         agent.waiting_terminals.clear();
+        agent.ended_at = Some(crate::now());
+        agent.unlanded = ended::held(&engine, &agent).await;
         save(&engine, &mut agent);
     }
     agent_answer(StatusCode::OK, &agent)
@@ -396,16 +404,7 @@ async fn delete(State(engine): Shared, Param(id): Param<String>) -> Answer {
     if agent.state != AgentState::Ended {
         return Err(Refusal(StatusCode::CONFLICT, "agent_not_ended"));
     }
-    if let Some(made) = &agent.worktree {
-        // Its repository as the engine kept it: the agent's folder need not be in it (one that holds the repository).
-        let kept = worktree::Kept::read(&drivers::folder(&engine, &id).join("worktree.json"));
-        let repository = kept.map_or_else(|| agent.folder.clone(), |kept| kept.repository);
-        worktree::remove(Path::new(&repository), made).await;
-    }
-    crate::terminals::close_all(&engine.terminals, &id).await;
-    drivers::remove(&engine, &id);
-    engine.store.remove_agent(&id);
-    engine.events.send(Event::AgentRemoved { id });
+    ended::remove(&engine, &agent).await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 

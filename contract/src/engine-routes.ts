@@ -58,6 +58,14 @@ export const engineDescription = named(
     conversationFeatures: z
       .array(z.enum(Object.keys(conversationFeatures) as [keyof typeof conversationFeatures]))
       .describe('What an app may name in a conversation hello’s `features`'),
+    endedKeptDays: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'How many days an ended agent is kept before the engine removes it; absent from an engine that never removes one',
+      ),
     caller,
   }),
   'EngineDescription',

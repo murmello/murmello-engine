@@ -313,6 +313,28 @@
                 "type": "null"
               }
             ]
+          },
+          "endedAt": {
+            "description": "When it ended; null or absent while it hasn’t, and again once it is started. An ended agent is removed, as `deleteAgent` removes it, once it has been ended for the engine’s `endedKeptDays`, unless it is `unlanded`",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unlanded": {
+            "description": "What an ended agent’s worktree holds that removing it would lose, or lose sight of: `changes` never committed, else `commits` its base doesn’t have. Read when it ends and every hour after; one that holds either is kept. Null or absent: nothing, or it hasn’t ended",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "changes",
+                  "commits"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1182,6 +1204,12 @@
               ]
             },
             "description": "What an app may name in a conversation hello’s `features`"
+          },
+          "endedKeptDays": {
+            "description": "How many days an ended agent is kept before the engine removes it; absent from an engine that never removes one",
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
           },
           "caller": {
             "$ref": "#/components/schemas/Caller"
@@ -6044,7 +6072,7 @@
         "tags": [
           "Agents"
         ],
-        "summary": "Ends an agent: its processes stop, its folder and conversation stay",
+        "summary": "Ends an agent: its processes stop; its folder, worktree and conversation stay, until it has been ended for the engine’s `endedKeptDays`",
         "parameters": [
           {
             "name": "id",
@@ -6058,7 +6086,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Ends an agent: its processes stop, its folder and conversation stay",
+            "description": "Ends an agent: its processes stop; its folder, worktree and conversation stay, until it has been ended for the engine’s `endedKeptDays`",
             "content": {
               "application/json": {
                 "schema": {
@@ -11831,7 +11859,7 @@
         "tags": [
           "Agents"
         ],
-        "summary": "Deletes an ended agent and its conversation for good; its folder stays. Again is 204",
+        "summary": "Deletes an ended agent for good: its conversation, and its worktree’s checkout where it has one (its branch stays). Its folder stays. Again is 204",
         "parameters": [
           {
             "name": "id",
@@ -11845,7 +11873,7 @@
         ],
         "responses": {
           "204": {
-            "description": "Deletes an ended agent and its conversation for good; its folder stays. Again is 204"
+            "description": "Deletes an ended agent for good: its conversation, and its worktree’s checkout where it has one (its branch stays). Its folder stays. Again is 204"
           },
           "400": {
             "description": "invalid_request: A path parameter, the query or the body is not what the route declares",

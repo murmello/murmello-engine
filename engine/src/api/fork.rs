@@ -139,6 +139,8 @@ async fn fork(
         command: None,
         // Its session is copied where the source keeps its own: in the same settings folder.
         profile: source.profile.clone(),
+        ended_at: None,
+        unlanded: None,
     };
     save(&engine, &mut agent);
     engine.store.put_agent_start(&agent.id, &engine.store.agent_start(&source.id).unwrap_or_default());

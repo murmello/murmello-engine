@@ -1158,7 +1158,8 @@ export const agentRoutes: readonly Route[] = [
     method: 'DELETE',
     path: '/v1/agents/{id}',
     group: agents,
-    summary: 'Ends an agent: its processes stop, its folder and conversation stay',
+    summary:
+      'Ends an agent: its processes stop; its folder, worktree and conversation stay, until it has been ended for the engine’s `endedKeptDays`',
     params: agentPath,
     answers: { 200: agentAnswer },
     refusals: [agentNotFound],
@@ -1168,7 +1169,8 @@ export const agentRoutes: readonly Route[] = [
     method: 'POST',
     path: '/v1/agents/{id}/purge',
     group: agents,
-    summary: 'Deletes an ended agent and its conversation for good; its folder stays. Again is 204',
+    summary:
+      'Deletes an ended agent for good: its conversation, and its worktree’s checkout where it has one (its branch stays). Its folder stays. Again is 204',
     params: agentPath,
     answers: { 204: null },
     refusals: [agentNotFound, refuse(409, 'agent_not_ended', "It hasn't ended")],

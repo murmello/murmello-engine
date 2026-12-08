@@ -34,7 +34,12 @@ pub fn routes() -> Router<Arc<super::Engine>> {
 async fn describe(Extension(caller): Extension<Caller>) -> Answer {
     ok(
         StatusCode::OK,
-        json!({ "version": crate::VERSION, "conversationFeatures": ["subagent", "starting"], "caller": caller }),
+        json!({
+            "version": crate::VERSION,
+            "conversationFeatures": ["subagent", "starting"],
+            "endedKeptDays": crate::ended::KEPT_DAYS,
+            "caller": caller,
+        }),
     )
 }
 

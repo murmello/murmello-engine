@@ -4,6 +4,7 @@
 
 pub mod api;
 pub mod drivers;
+pub mod ended;
 pub mod events;
 pub mod files;
 pub mod folders;

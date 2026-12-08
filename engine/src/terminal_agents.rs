@@ -70,6 +70,9 @@ pub fn watch(engine: Arc<Engine>) {
                 if serde_json::to_value(&agent).ok() == before {
                     continue;
                 }
+                if agent.state == AgentState::Ended && listed.state != AgentState::Ended {
+                    agent.unlanded = crate::ended::held(&engine, &agent).await;
+                }
                 agent.revision = engine.store.next_revision();
                 agent.updated_at = crate::now();
                 engine.store.put_agent(&agent);
@@ -86,6 +89,7 @@ fn follow(agent: &mut AgentRecord, found: &[terminals::Found]) {
             Some(program) if program.alive && program.exit.is_none() => said(agent, program.status.status.as_ref()),
             gone => {
                 agent.state = AgentState::Ended;
+                agent.ended_at = Some(crate::now());
                 agent.activity = None;
                 agent.reason = gone.and_then(|program| program.exit).map(|code| match code {
                     -1 => "signal".to_owned(),

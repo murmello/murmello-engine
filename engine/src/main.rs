@@ -104,6 +104,7 @@ async fn run() -> Result<(), String> {
     murmello_engine::updates::start();
     murmello_engine::inbox::watch(engine.clone());
     murmello_engine::terminal_agents::watch(engine.clone());
+    murmello_engine::ended::watch(engine.clone());
     eprintln!("murmello-engine {} listens on 127.0.0.1:{port}", murmello_engine::VERSION);
     let told = Arc::new(tokio::sync::Notify::new());
     let stop = told.clone();

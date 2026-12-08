@@ -202,6 +202,20 @@ export const agentRecord = named(
       .describe(
         'The profile it was made on: its coding agent reads its settings, and keeps its conversations and its sign-in, in that profile’s folder. Null or absent: the person’s own',
       ),
+    endedAt: z
+      .string()
+      .nullable()
+      .optional()
+      .describe(
+        'When it ended; null or absent while it hasn’t, and again once it is started. An ended agent is removed, as `deleteAgent` removes it, once it has been ended for the engine’s `endedKeptDays`, unless it is `unlanded`',
+      ),
+    unlanded: z
+      .enum(['changes', 'commits'])
+      .nullable()
+      .optional()
+      .describe(
+        'What an ended agent’s worktree holds that removing it would lose, or lose sight of: `changes` never committed, else `commits` its base doesn’t have. Read when it ends and every hour after; one that holds either is kept. Null or absent: nothing, or it hasn’t ended',
+      ),
   }),
   'AgentRecord',
   'An agent on this machine.',
