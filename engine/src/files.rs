@@ -1,5 +1,5 @@
 //! An agent's files, as the Files panel reads and writes them: a folder listed a page at a time, names searched, a file
-//! shown or written, a folder made. Every path is one in the agent's folder (its worktree when it has one): relative,
+//! shown, sent whole or written, a folder made. Every path is one in the agent's folder (its worktree when it has one): relative,
 //! with no empty, `.`, `..` or `.git` part, and held to the folder by where it really is, so a link never leads out of
 //! it. Everything here is blocking filesystem work, run off the engine's threads by its routes.
 
@@ -314,6 +314,15 @@ pub fn preview(root: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
         }
     };
     Ok(serde_json::json!({ "path": rel, "size": size, "modified": modified, "preview": shown }))
+}
+
+/// A file to send as it is: where it really is, and its size.
+pub fn whole(root: &Path, rel: &str) -> Result<(PathBuf, u64), Refused> {
+    let (at, meta) = real(root, rel)?;
+    if !meta.is_file() {
+        return Err(Refused::NotAFile);
+    }
+    Ok((at, meta.len()))
 }
 
 /// The folder a new entry goes in, held to the root, and the entry's own name.

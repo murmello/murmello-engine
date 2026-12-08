@@ -80,8 +80,8 @@ export type Route = {
   body?: z.ZodType | Raw;
   /** The body may be left out entirely (an empty POST), as well as sent. */
   bodyOptional?: boolean;
-  /** Each success status and its answer; null for one with no body (204). */
-  answers: Partial<Record<200 | 201 | 202 | 204, z.ZodType | null>>;
+  /** Each success status and its answer; null for one with no body (204), bytes for one that isn't JSON. */
+  answers: Partial<Record<200 | 201 | 202 | 204, z.ZodType | Raw | null>>;
   /** Refusals beyond `everyRouteRefusals`. */
   refusals: readonly Refusal[];
   /** Answers 304 with no body to a request whose If-None-Match names the answer's current ETag. */
@@ -160,6 +160,7 @@ function responses(declared: Route, registry: SchemaRegistry) {
   const out: Record<string, unknown> = {};
   for (const [status, answer] of Object.entries(declared.answers)) {
     if (!answer) out[status] = { description: declared.summary };
+    else if (isRaw(answer)) out[status] = { description: declared.summary, content: binary(answer.raw) };
     else {
       const schema = reference(registry, answer, `${declared.operation}'s ${status}`);
       out[status] = { description: declared.summary, content: { 'application/json': { schema } } };

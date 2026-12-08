@@ -1472,6 +1472,19 @@ export const agentRoutes: readonly Route[] = [
     refusals: files,
   }),
   route({
+    operation: 'readFile',
+    method: 'GET',
+    path: '/v1/agents/{id}/files/content',
+    group: work,
+    summary: "One of an agent's files as it is: its bytes",
+    description:
+      'The whole file, whatever it holds and however large, sent as it is read: what an app on another computer or a phone opens a file with, where a preview shows only text and pictures of 2 MiB at most. `Content-Length` is its size.',
+    params: agentPath,
+    query: filesPathQuery,
+    answers: { 200: { raw: 'application/octet-stream' } },
+    refusals: all(files, notFile, fileNotFound),
+  }),
+  route({
     operation: 'writeFile',
     method: 'PUT',
     path: '/v1/agents/{id}/files/content',

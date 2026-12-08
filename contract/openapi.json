@@ -6971,6 +6971,153 @@
       }
     },
     "/v1/agents/{id}/files/content": {
+      "get": {
+        "operationId": "readFile",
+        "tags": [
+          "Work"
+        ],
+        "summary": "One of an agent's files as it is: its bytes",
+        "description": "The whole file, whatever it holds and however large, sent as it is read: what an app on another computer or a phone opens a file with, where a preview shows only text and pictures of 2 MiB at most. `Content-Length` is its size.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": true,
+            "description": "A path in its folder: at most 4096 bytes; no empty, ., .., or .git part",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One of an agent's files as it is: its bytes",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares\nfiles_path_invalid: Not a path in its folder",
+            "x-codes": [
+              "invalid_request",
+              "files_path_invalid"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found: No agent on this machine has that id\nfile_not_found: Nothing there",
+            "x-codes": [
+              "agent_not_found",
+              "file_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "files_not_a_file: That is a folder",
+            "x-codes": [
+              "files_not_a_file"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "files_unavailable: Its files couldn't be read just now",
+            "x-codes": [
+              "files_unavailable"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "writeFile",
         "tags": [
