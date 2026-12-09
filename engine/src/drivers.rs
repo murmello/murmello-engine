@@ -29,23 +29,17 @@ pub fn folder(engine: &Engine, agent: &str) -> PathBuf {
     engine.data.join("agents").join(agent)
 }
 
-/// Where an agent's conversation is served: a short folder of the person's own (a socket's address holds 103 bytes).
+/// Where an agent's conversation is served: among the engine's sockets (`places::sockets`).
 pub fn socket(agent: &str) -> PathBuf {
-    std::env::var_os("TMPDIR")
-        .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from)
-        .join("murmello")
-        .join(format!("{agent}.sock"))
+    crate::places::sockets().join(format!("{agent}.sock"))
 }
 
-/// The drivers' program: `MURMELLO_DRIVERS`, else beside the engine as a release lays it out, else the repository's build.
+/// The drivers' program: `MURMELLO_DRIVERS`, else the one that comes with the engine (`places::shipped`).
 fn drivers_program() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("MURMELLO_DRIVERS") {
         return Some(PathBuf::from(path));
     }
-    let exe = std::env::current_exe().ok()?;
-    let beside = exe.parent()?.join("drivers").join("main.mjs");
-    let repository = exe.ancestors().nth(4).map(|root| root.join("drivers").join("dist").join("main.mjs"));
-    [Some(beside), repository].into_iter().flatten().find(|path| path.is_file())
+    crate::places::shipped("drivers/main.mjs", "drivers/dist/main.mjs")
 }
 
 /// The oldest Node major the drivers run on: the target their bundle is built for (`--target=node22` in the `build`

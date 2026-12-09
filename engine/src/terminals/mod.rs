@@ -86,8 +86,8 @@ pub struct Places {
 }
 
 impl Places {
-    pub fn new(data: &Path) -> Places {
-        let sockets = std::env::var_os("TMPDIR").map_or_else(|| PathBuf::from("/tmp"), PathBuf::from).join("murmello");
+    /// An engine's terminals: their folders in its data, their sockets among the engine's (`places::open_sockets`).
+    pub fn new(data: &Path, sockets: PathBuf) -> Places {
         Places { folders: data.join("terminals"), sockets }
     }
 
@@ -203,7 +203,7 @@ async fn start(places: &Places, dir: &Path, spec: &Spec) -> Result<(), String> {
         .append(true)
         .open(dir.join("holder.log"))
         .map_err(|error| error.to_string())?;
-    let exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let exe = crate::places::program()?;
     // Its own group: it outlives the engine, and its end is the shell's.
     let mut holder = std::process::Command::new(exe)
         .arg("hold")

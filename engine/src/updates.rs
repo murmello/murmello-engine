@@ -295,10 +295,13 @@ fn forget_others(folder: &Path, keep: &HashSet<String>) {
 }
 
 /// The timer: a first look a while after the engine starts, then one every few hours, for each held runtime whose
-/// releases are taken on the engine's own.
+/// releases are taken on the engine's own. The first look is at once where a held runtime has no copy to run: an
+/// engine installed by itself comes with the drivers and without the program they drive.
 pub fn start() {
     tokio::spawn(async {
-        tokio::time::sleep(FIRST_LOOK).await;
+        if runtimes::held().all(|known| in_use(known).is_some()) {
+            tokio::time::sleep(FIRST_LOOK).await;
+        }
         loop {
             for known in runtimes::held() {
                 if view(known).is_some_and(|view| view.auto) {

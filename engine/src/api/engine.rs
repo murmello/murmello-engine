@@ -32,10 +32,12 @@ pub fn routes() -> Router<Arc<super::Engine>> {
 
 /// What the engine is, and what the caller may do with it.
 async fn describe(Extension(caller): Extension<Caller>) -> Answer {
+    let (generation, revision) = crate::contract_version();
     ok(
         StatusCode::OK,
         json!({
             "version": crate::VERSION,
+            "contract": { "generation": generation, "revision": revision },
             "conversationFeatures": ["subagent", "starting"],
             "endedKeptDays": crate::ended::KEPT_DAYS,
             "caller": caller,
