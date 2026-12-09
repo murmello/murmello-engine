@@ -11,6 +11,7 @@ export * from './conversation.ts';
 export * from './engine-routes.ts';
 export * from './profile-routes.ts';
 export * from './route.ts';
+export * from './version.ts';
 export * from './workspace-routes.ts';
 
 /** Every route the engine serves, in the order the document lists their groups. */

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { styleText } from 'node:util';
-import type { Agent, ConversationEvent, InboxItem } from '@murmello/client';
+import type { Agent, ConversationEvent, InboxItem } from '@murmello/contract/client';
 
 /** How the engine's answers read as plain text: aligned columns, and a conversation as one line per thing said. */
 

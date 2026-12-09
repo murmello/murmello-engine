@@ -1,4 +1,4 @@
-import { type Agent, type EngineClient, EngineError } from '@murmello/client';
+import { type Agent, type EngineClient, EngineError } from '@murmello/contract/client';
 
 /**
  * Waiting for an agent to reach a state, on the engine's events. The agent is read once at the start (so one already

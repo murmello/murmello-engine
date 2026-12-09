@@ -55,6 +55,14 @@ export const caller = named(
 export const engineDescription = named(
   z.object({
     version: z.string().describe("The engine's version"),
+    contract: z
+      .object({
+        generation: z.number().int().positive().describe('Changes only with a break an app would notice'),
+        revision: z.number().int().min(0).describe('Counts the additions within a generation'),
+      })
+      .describe(
+        'The contract it speaks, which an app checks before it uses this engine (`engineFit`): one of an earlier generation or revision than the app was built on is too old for it, one of a later generation too new',
+      ),
     conversationFeatures: z
       .array(z.enum(Object.keys(conversationFeatures) as [keyof typeof conversationFeatures]))
       .describe('What an app may name in a conversation hello’s `features`'),

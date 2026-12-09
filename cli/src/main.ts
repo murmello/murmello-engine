@@ -23,6 +23,7 @@ function help(name?: string): string {
     '',
     ...Object.entries(commands).map(([each, command]) => `  ${each.padEnd(width)}  ${command.summary}`),
     `  ${'help'.padEnd(width)}  How a command is called: murmello help <command>`,
+    `  ${'engine'.padEnd(width)}  The engine itself, where murmello is installed: start, stop, restart, status, update`,
     '',
     'Every command takes --json, and then prints one JSON document. An agent is named by its id, or by a name or id',
     'prefix that matches one agent. MURMELLO_ENGINE_URL with MURMELLO_ENGINE_TOKEN name an engine and token to use in',
@@ -41,6 +42,12 @@ async function run(argv: string[]): Promise<Answer | null> {
     const about = rest.find((each) => !each.startsWith('-'));
     return { json: { help: help(about) }, text: help(about) };
   }
+  // The engine's own program answers `murmello engine …` before this tool is started; run by itself, this tool has
+  // no engine to operate.
+  if (name === 'engine')
+    throw usage(
+      'murmello engine … is answered by the installed murmello, or by the engine’s own program: see engine/README.md',
+    );
   const command: Command | undefined = commands[name];
   if (!command) throw usage(`There is no command ${name}; see murmello help`);
   let parsed: ReturnType<typeof parseArgs>;

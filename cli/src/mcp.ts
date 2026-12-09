@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
-import type { EngineClient } from '@murmello/client';
+import type { EngineClient } from '@murmello/contract/client';
 import { z } from 'zod';
 import packageJson from '../package.json' with { type: 'json' };
 import { connect, Failure, failure, findAgent, makeAgent } from './engine.ts';

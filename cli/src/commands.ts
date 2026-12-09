@@ -1,7 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import type { ParseArgsOptionsConfig } from 'node:util';
-import { type Agent, EngineError, type MessageWhen, type RemoteLevel, type SentMessage } from '@murmello/client';
 import { agentStates, remoteLevels } from '@murmello/contract';
+import {
+  type Agent,
+  EngineError,
+  type MessageWhen,
+  type RemoteLevel,
+  type SentMessage,
+} from '@murmello/contract/client';
 import { connect, Failure, findAgent, makeAgent, usable, usage } from './engine.ts';
 import { serve } from './mcp.ts';
 import { ago, conversationText, doing, pairs, table, tilde, waitsFor } from './text.ts';

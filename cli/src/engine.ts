@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { contractName, contractVersion, engineFit } from '@murmello/contract';
 import {
   type Agent,
   DiscoveryError,
@@ -8,7 +9,7 @@ import {
   EngineError,
   type Runtime,
   type SentMessage,
-} from '@murmello/client';
+} from '@murmello/contract/client';
 
 /**
  * Reaching the engine, and naming its agents. The engine is the one `engine.json` names (`discover`), unless
@@ -48,15 +49,28 @@ export function failure(error: unknown): Failure {
   throw error;
 }
 
-/** A client of the engine, checked to answer. */
+/**
+ * A client of the engine, checked to answer and to speak a contract this tool can use: an engine too old or too new
+ * for it is refused in words, before any command is tried on it.
+ */
 export async function connect(): Promise<EngineClient> {
   const url = process.env.MURMELLO_ENGINE_URL;
   const token = process.env.MURMELLO_ENGINE_TOKEN;
-  if (!url && !token) return discover();
-  if (!url || !token) throw usage('MURMELLO_ENGINE_URL and MURMELLO_ENGINE_TOKEN are set together, or neither');
-  const client = new EngineClient({ url, token });
-  await client.describe();
-  return client;
+  if ((url || token) && !(url && token))
+    throw usage('MURMELLO_ENGINE_URL and MURMELLO_ENGINE_TOKEN are set together, or neither');
+  const client = url && token ? new EngineClient({ url, token }) : await discover();
+  const { contract } = await client.describe();
+  const fit = engineFit(contract);
+  if (fit === 'fits') return client;
+  const speaks = contract ? `contract ${contractName(contract)}` : 'no contract it states';
+  const needs = `contract ${contractName(contractVersion)}`;
+  throw new Failure(
+    1,
+    fit,
+    fit === 'engine_too_old'
+      ? `The engine is older than this murmello needs: it speaks ${speaks}, and this needs ${needs}. Update it with murmello engine update.`
+      : `The engine is newer than this murmello understands: it speaks ${speaks}, and this speaks ${needs}. Use the murmello installed with that engine.`,
+  );
 }
 
 const fullId = /^agt-[0-9a-f]{12}$/;

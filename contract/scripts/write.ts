@@ -1,7 +1,14 @@
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { conversationSchemas, openApiDocument, routeSchemas, routes } from '../src/index.ts';
+import {
+  contractName,
+  contractVersion,
+  conversationSchemas,
+  openApiDocument,
+  routeSchemas,
+  routes,
+} from '../src/index.ts';
 
 /**
  * Writes the contract's documents from its declarations: `openapi.json` (the engine's routes) and
@@ -18,7 +25,7 @@ write(
       title: 'Murmello engine API',
       description:
         'Every route an app uses on a machine’s Murmello engine: its agents and their conversation, terminals, ports, files, git and worktree; the boards; the coding agents installed; and its events. A refusal is `{ error: code }` with its status; each response lists its codes in x-codes. A WebSocket route says what its connection carries in x-websocket.',
-      version: '1',
+      version: contractName(contractVersion),
     },
     routes,
     routeSchemas,
