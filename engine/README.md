@@ -97,6 +97,17 @@ Everything is under `~/.murmello` (`MURMELLO_HOME` names another folder):
 none is made). The sockets of hosts and holders are in the temporary folder of the session that first started the
 engine; `data/sockets` remembers which.
 
+## Remove
+
+```sh
+murmello engine stop
+murmello engine autostart off
+rm -rf ~/.murmello/engine ~/.murmello/bin ~/.murmello/releases ~/.local/bin/murmello
+```
+
+`~/.murmello/data` is left: it holds the agents and their conversations. Sessions and terminals still running are not
+stopped by this; end the agents first to stop them.
+
 ## From the sources
 
 ```sh
