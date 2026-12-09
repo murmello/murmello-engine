@@ -113,8 +113,11 @@ fn status(data: &Path, flags: &[&str]) -> ExitCode {
             text(&said["program"])
         );
         println!("engine     {runs}");
-        // An engine started before an update runs the release it was started from until it is restarted.
-        if let Some(runs) = engine["version"].as_str().filter(|runs| *runs != crate::VERSION) {
+        // An engine started before an update runs the release it was started from until it is restarted. One that
+        // doesn't say its version is from before engines did.
+        let runs = engine["version"].as_str();
+        if engine["url"].is_string() && runs != Some(crate::VERSION) {
+            let runs = runs.map_or("an earlier build".to_owned(), |runs| format!("release {runs}"));
             println!("           it runs {runs}: murmello engine restart moves it to {}", crate::VERSION);
         }
         println!("data       {}", text(&said["data"]));
