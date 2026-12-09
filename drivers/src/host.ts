@@ -181,6 +181,8 @@ export class ConversationHost {
   private readonly replaying = new Set<Client>();
   private saved: Saved = { sessionId: null, last: 0 };
   private turn: Promise<void> | null = null;
+  /** When the running turn started, as the `turn` event that started it says: the state says it too. */
+  private turnStartedAt: string | null = null;
   /** The agent being started: a prompt waits for it rather than finding it half up. */
   private starting: Promise<void> | null = null;
   /**
@@ -265,6 +267,7 @@ export class ConversationHost {
       protocol: protocolVersion,
       agent: { id: this.config.driver.agent.id, name: this.config.driver.agent.name },
       turn: this.turn ? 'running' : 'idle',
+      ...(this.turn && this.turnStartedAt ? { turnStartedAt: this.turnStartedAt } : {}),
       approval: this.approvals[0]?.approval ?? null,
       commands: this.commands,
       last: this.log.last,
@@ -349,11 +352,13 @@ export class ConversationHost {
     let open: ConversationEvent[] | null = null;
     // The number of the event that started the turn left open: what names that turn, here and to the next host.
     let started = 0;
+    let startedAt: string | null = null;
     for (const event of this.eventsSince(0)) {
       if (!this.isLive(event.n)) continue;
       if (event.kind === 'turn') {
         open = event.state === 'started' ? [] : null;
         started = event.n;
+        startedAt = event.at;
       } else open?.push(event);
     }
     if (!open) return;
@@ -375,12 +380,15 @@ export class ConversationHost {
     this.turn = new Promise<void>((resolve) => {
       finished = resolve;
     });
+    // The turn carried over started when the last host logged it, not now.
+    this.turnStartedAt = startedAt;
     this.endInterrupted = (reason) => {
       this.endInterrupted = null;
       this.approvals.length = 0;
       this.standing = null;
       if (!this.shuttingDown) this.record({ kind: 'turn', state: 'ended', reason });
       this.turn = null;
+      this.turnStartedAt = null;
       finished();
       this.broadcastState();
       this.drainHeld();
@@ -1316,6 +1324,7 @@ export class ConversationHost {
       .catch((error) => report('a turn failed', error))
       .finally(() => {
         this.turn = null;
+        this.turnStartedAt = null;
         finished();
         this.broadcastState();
         this.drainHeld();
@@ -1485,7 +1494,8 @@ export class ConversationHost {
       ...(from ? { from } : {}),
       ...(mark ? { mark } : {}),
     });
-    this.record({ kind: 'turn', state: 'started' });
+    // The event's own time, so the state and the log say the same start; now, where the event couldn't be logged.
+    this.turnStartedAt = this.record({ kind: 'turn', state: 'started' })?.at ?? new Date().toISOString();
     this.broadcastState();
     let reason = 'error',
       usage: TurnUsage | undefined;

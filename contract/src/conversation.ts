@@ -474,6 +474,11 @@ export const conversationState = named(
     protocol: z.number().int(),
     agent: z.object({ id: z.string(), name: z.string() }),
     turn: z.enum(['idle', 'running']),
+    turnStartedAt: timestamp
+      .optional()
+      .describe(
+        'When the running turn started: the time of the `turn` event that started it, so an app shows how long it has run without holding that event. Absent when no turn runs',
+      ),
     approval: approval.nullable().describe('The approval waiting for the person, if any'),
     commands: z.array(command),
     last: z.number().int().min(0).describe('The number of the last event in the log'),

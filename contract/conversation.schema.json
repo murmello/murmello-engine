@@ -1525,6 +1525,11 @@
             "running"
           ]
         },
+        "turnStartedAt": {
+          "description": "When the running turn started: the time of the `turn` event that started it, so an app shows how long it has run without holding that event. Absent when no turn runs",
+          "type": "string",
+          "maxLength": 40
+        },
         "approval": {
           "anyOf": [
             {
