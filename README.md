@@ -1,11 +1,33 @@
-# The Murmello engine
+<h1 align="center">The Murmello engine</h1>
 
-The engine is a program of its own. One runs per person on a computer: it starts the coding agents, keeps their
-conversations, terminals and files, and serves the API declared in `contract/` on loopback. The desktop app and the
-command line are its clients. It is installed, run and updated without the app, on macOS and Linux.
+<p align="center">
+  <b>The program that runs coding agents on a computer, for Murmello's apps and its command line.</b>
+</p>
 
-The engine side of this repository is `engine/` (the program, in Rust), `drivers/` (one driver per coding agent, on
-Node), `cli/` (the command line) and `contract/` (the API). None of it reads from `desktop/` or `client/`.
+<p align="center">
+  <a href="https://github.com/murmello/murmello-engine/actions/workflows/check.yml"><img src="https://github.com/murmello/murmello-engine/actions/workflows/check.yml/badge.svg?branch=main" alt="The check on main"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue" alt="Apache License 2.0"></a>
+</p>
+
+One engine runs per person on a computer: it starts the coding agents, keeps their conversations, terminals and files,
+and serves the API declared in `contract/` on loopback. The desktop app
+([murmello](https://github.com/murmello/murmello)) and the command line are its clients. An app is in a repository of
+its own and reaches the engine only through that API; the engine is installed, run and updated without any app, on
+macOS and Linux. It needs no account and no server of ours.
+
+Claude Code is the first coding agent it drives. The engine takes one driver per coding agent, so others can follow.
+
+> Murmello is in early development. Expect things to move and break until the first release.
+
+## Layout
+
+| Folder      | What it holds                                                                          |
+| ----------- | -------------------------------------------------------------------------------------- |
+| `engine/`   | The engine's program (Rust), and how a release is packaged and installed (`release/`). |
+| `drivers/`  | One driver per coding agent, speaking that agent's own protocol (Node).                |
+| `contract/` | The API the apps use to reach the engine, its version, and its client.                 |
+| `cli/`      | `murmello`: the engine from the command line, and as an MCP server.                    |
+| `docs/`     | How the parts fit: start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).            |
 
 ## Install
 
@@ -59,7 +81,7 @@ your next login (a launchd agent in `~/Library/LaunchAgents` on macOS, a systemd
 on Linux), and `autostart off` removes it; nothing else is asked of the system. An engine that ends unexpectedly is
 started again by the next client that needs it, not by the system.
 
-Any other `murmello` command (`ls`, `new`, `send` …) is the command line's, in [cli/README.md](../cli/README.md): the
+Any other `murmello` command (`ls`, `new`, `send` …) is the command line's, in [cli/README.md](cli/README.md): the
 same program hands over to it.
 
 ## Update
@@ -110,15 +132,22 @@ stopped by this; end the agents first to stop them.
 
 ## From the sources
 
+You need Node 24 or later, Rust through [rustup](https://rustup.rs) (the toolchain the engine is built with is pinned,
+and installs itself on the first build), and a Claude Code sign-in on this computer.
+
 ```sh
-npm run build -w drivers
-(cd engine && cargo build)
+git clone https://github.com/murmello/murmello-engine.git
+cd murmello-engine
+npm ci
+npm run build -w drivers        # the drivers the engine runs agents with
+npm run build -w cli            # the command line
+(cd engine && cargo build)      # the engine
 MURMELLO_ENGINE_DATA=/some/folder engine/target/debug/murmello-engine engine start
 ```
 
 A build run from the repository finds the drivers and the command line in the repository's own builds. Give it a data
-folder of its own and it runs beside an installed engine without touching it; the desktop app run from the sources
-does so.
+folder of its own and it runs beside an installed engine without touching it. The desktop app run from its sources
+does so, with the build of this repository checked out beside its own.
 
 | Variable                           | What it sets                                                                            |
 | ---------------------------------- | --------------------------------------------------------------------------------------- |
@@ -129,3 +158,13 @@ does so.
 | `MURMELLO_RELEASES`                | Where `update` and `install.sh` look for a release.                                     |
 | `MURMELLO_NODE`                    | The Node.js that runs the drivers and the command line.                                 |
 | `MURMELLO_DRIVERS`, `MURMELLO_CLI` | The drivers' program and the command line's, in place of the ones beside the engine.    |
+
+## Contributing
+
+Contributions are welcome. Every change comes in as a pull request and lands once a maintainer has approved it; see
+[CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE). The Murmello name and logo are not covered by it; see
+[TRADEMARKS.md](TRADEMARKS.md).

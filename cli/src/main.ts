@@ -46,7 +46,7 @@ async function run(argv: string[]): Promise<Answer | null> {
   // no engine to operate.
   if (name === 'engine')
     throw usage(
-      'murmello engine … is answered by the installed murmello, or by the engine’s own program: see engine/README.md',
+      'murmello engine … is answered by the installed murmello, or by the engine’s own program: see README.md',
     );
   const command: Command | undefined = commands[name];
   if (!command) throw usage(`There is no command ${name}; see murmello help`);

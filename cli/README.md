@@ -5,7 +5,7 @@ make, message, read and wait for agents; any MCP client, another coding agent in
 
 ## Installing and running it
 
-It comes with the engine: installing the engine ([engine/README.md](../engine/README.md)) puts `murmello` on your
+It comes with the engine: installing the engine ([README.md](../README.md)) puts `murmello` on your
 `PATH`. That one program is the engine's own, which answers `murmello engine …` (start, stop, restart, status, update)
 by itself and hands every other command to this command line, run on Node 22 or later.
 
