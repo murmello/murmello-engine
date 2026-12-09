@@ -153,18 +153,20 @@ pub fn start(data: &Path) -> Result<(Running, bool), String> {
     }
     let mut child = command.spawn().map_err(|error| format!("{}: {error}", program.display()))?;
     let began = Instant::now();
+    let mut left = false;
     loop {
         if let Some(engine) = running(data)
             && engine.url.as_deref().is_some_and(listens)
         {
-            return Ok((engine, true));
+            let started_here = engine.pid == child.id();
+            return Ok((engine, started_here));
         }
-        if let Ok(Some(status)) = child.try_wait() {
+        if !left && let Ok(Some(status)) = child.try_wait() {
             // Another start may have won: its engine is the one, and this one left when it found the lock held.
-            return match running(data) {
-                Some(engine) => Ok((engine, false)),
-                None => Err(format!("the engine ended as it started ({status}){}", last_words(data))),
-            };
+            if running(data).is_none() {
+                return Err(format!("the engine ended as it started ({status}){}", last_words(data)));
+            }
+            left = true;
         }
         if began.elapsed() >= START_WITHIN {
             return Err(format!(
