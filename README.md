@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" width="128" height="128" alt="Murmello's icon: three heads, one behind the other">
+</p>
+
 <h1 align="center">The Murmello engine</h1>
 
 <p align="center">
@@ -19,6 +23,21 @@ Claude Code is the first coding agent it drives. The engine takes one driver per
 
 > Murmello is in early development. Expect things to move and break until the first release.
 
+## A minute with it
+
+```sh
+murmello engine start                 # the engine, in the background
+
+id=$(murmello new ~/code/storefront --worktree --message "Fix the flaky upload test")
+murmello ls                           # every agent, and what each is doing or waits for
+murmello wait "$id"                   # returns when it is between turns
+murmello read "$id"                   # what it said and did
+murmello inbox                        # the approvals and questions that wait for you
+```
+
+The same commands are an MCP server (`murmello mcp`), so a script or another agent can make agents, message them and
+read what they did. [cli/README.md](cli/README.md) has every command.
+
 ## Layout
 
 | Folder      | What it holds                                                                          |
@@ -28,6 +47,14 @@ Claude Code is the first coding agent it drives. The engine takes one driver per
 | `contract/` | The API the apps use to reach the engine, its version, and its client.                 |
 | `cli/`      | `murmello`: the engine from the command line, and as an MCP server.                    |
 | `docs/`     | How the parts fit: start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).            |
+
+## The repositories
+
+| Repository                                       | What it holds                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------------ |
+| murmello-engine                                  | The engine, its drivers, its command line and the API: this repository.  |
+| [murmello](https://github.com/murmello/murmello) | The desktop app.                                                         |
+| murmello-ios                                     | The iPhone app. Its repository opens when the app is ready to be public. |
 
 ## Install
 
