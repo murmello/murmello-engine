@@ -7,6 +7,7 @@ import { workspaceRoutes } from './workspace-routes.ts';
 export * from './agent-routes.ts';
 export * from './agents.ts';
 export * from './board-routes.ts';
+export * from './command.ts';
 export * from './conversation.ts';
 export * from './engine-routes.ts';
 export * from './profile-routes.ts';

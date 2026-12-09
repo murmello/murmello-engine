@@ -22,8 +22,8 @@ const ANSWERED_WITHIN: Duration = Duration::from_secs(5);
 /// How long work still on the engine's threads is waited for after that.
 const LEFT_WITHIN: Duration = Duration::from_secs(2);
 
-/// Writes where the engine listens, a token and its process, to a file in its data folder readable by the person alone,
-/// whole or not at all.
+/// Writes where the engine listens, a token, its process, its version and the contract it speaks (`EngineAnnounced` in
+/// `contract/src/command.ts`) to a file in its data folder readable by the person alone, whole or not at all.
 fn announce(data: &std::path::Path, file: &str, port: u16, token: &str) -> Result<(), String> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;

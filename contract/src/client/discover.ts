@@ -1,3 +1,4 @@
+import type { EngineAnnounced } from '../command.ts';
 import { EngineClient, type EngineOptions } from './engine.ts';
 import { number, string } from './json.ts';
 
@@ -21,8 +22,8 @@ export class DiscoveryError extends Error {
   }
 }
 
-/** What `engine.json` says, and where it is. */
-type Discovered = { url: string; token: string; pid?: number; file: string };
+/** What `engine.json` says of where the engine is reached, and where the file is. */
+type Discovered = Pick<EngineAnnounced, 'url' | 'token'> & Partial<Pick<EngineAnnounced, 'pid'>> & { file: string };
 
 export type DiscoverOptions = Omit<EngineOptions, 'url' | 'token' | 'locate'> & {
   /** The engine's data folder, in place of the one this computer's engine uses. */

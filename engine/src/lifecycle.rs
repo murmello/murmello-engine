@@ -211,9 +211,10 @@ pub fn stop(data: &Path) -> Result<Option<u32>, String> {
     if gone(Duration::from_secs(5)) { Ok(Some(engine.pid)) } else { Err(format!("process {pid} didn't stop")) }
 }
 
-/// What `murmello engine status` says, as JSON on one line: this program, where the engine keeps its data and its log,
-/// and the engine running there, if one is. `remote` adds what the person's other computers reach that engine with
-/// (its `remote.json`), which is what an app on another computer asks over SSH.
+/// What `murmello engine status` says, as JSON on one line (`EngineStatus` in `contract/src/command.ts`): this program,
+/// where the engine keeps its data and its log, and the engine running there, if one is. `remote` adds what the
+/// person's other computers reach that engine with (its `remote.json`), which is what an app on another computer
+/// asks over SSH.
 pub fn status(data: &Path, autostart: bool, remote: bool) -> Value {
     let engine = running(data);
     let reach = engine.as_ref().filter(|_| remote).and_then(|engine| {
