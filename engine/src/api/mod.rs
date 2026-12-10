@@ -186,6 +186,7 @@ const NEEDS: &[(&str, &str, &[Scope])] = &[
     ("GET", "/v1/agents/{}/terminals/{}", &[Scope::Terminal]),
     ("DELETE", "/v1/agents/{}/terminals/{}", &[Scope::Terminal]),
     ("GET", "/v1/agents/{}/terminals/{}/output", &[Scope::Terminal, Scope::Peer]),
+    ("GET", "/v1/agents/{}/terminals/{}/commands", &[Scope::Terminal, Scope::Peer]),
     // Bytes both ways to whatever listens on the port (a dev server, a debugger, a database): more than looking.
     ("GET", "/v1/agents/{}/ports/{}/stream", &[Scope::Terminal]),
     // The engine's own settings.

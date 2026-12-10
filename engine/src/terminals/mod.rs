@@ -1,13 +1,16 @@
 //! The shells beside each agent, which outlive the engine. Each terminal is a holder process
 //! (`murmello-engine hold <dir> <socket>`) in a process group of its own: it holds the pseudo-terminal's master side,
-//! the shell on its other side, a ring of recent output and a socket. The engine starts holders, lists them and relays
-//! an app's connection to one; it never holds a terminal itself, so the engine's restart or update, and the app's quit
-//! or crash, end none. On attach the holder replays its ring and asks the program to redraw, so a terminal comes back
-//! exactly as it was. Closing it, or its shell's exit, is what ends it.
+//! the shell on its other side, a ring of recent output, the last commands the shell ran (`commands`) and a socket.
+//! The engine starts holders, lists them and relays an app's connection to one; it never holds a terminal itself, so
+//! the engine's restart or update, and the app's quit or crash, end none. On attach the holder replays its ring and
+//! asks the program to redraw, so a terminal comes back exactly as it was. Closing it, or its shell's exit, is what
+//! ends it.
 //!
 //! The wire between the engine and a holder: frames of a kind byte, a big-endian u32 length and the payload.
 #![allow(unsafe_code)] // the child's controlling terminal, the window size and the foreground group are ioctls.
 
+pub mod commands;
+mod integration;
 mod replay;
 pub mod status;
 
@@ -47,6 +50,10 @@ pub mod kind {
     pub const CLOSE: u8 = 4;
     /// Engine to holder: send the ring as it is, without resizing or redrawing anything, then close.
     pub const SNAPSHOT: u8 = 6;
+    /// Engine to holder: send the last commands the shell ran, then close; how many as a big-endian u16, then how
+    /// many lines of each one's output as a big-endian u32. Holder to engine: first one byte, 1 when the shell marks
+    /// its commands, then a frame for each command, as JSON (`commands::Command`), the oldest first.
+    pub const COMMANDS: u8 = 7;
 }
 
 /// What a terminal was started with, kept in `<dir>/spec.json`.
@@ -298,6 +305,28 @@ pub async fn read_text(places: &Places, agent: &str, name: &str, lines: usize) -
     Some((all[from..].join("\n"), from > 0))
 }
 
+/// The last `count` commands the terminal's shell ran, the oldest first, each with the last `lines` lines of its
+/// output, and whether its shell marks its commands at all. A holder started before commands were kept answers as one
+/// whose shell marks none.
+pub async fn read_commands(
+    places: &Places,
+    agent: &str,
+    name: &str,
+    count: u16,
+    lines: u32,
+) -> Option<(bool, Vec<commands::Command>)> {
+    let spec = read_spec(&places.dir(agent, name))?;
+    let mut stream = UnixStream::connect(places.socket(&spec.id)).await.ok()?;
+    let asked = [count.to_be_bytes().as_slice(), lines.to_be_bytes().as_slice()].concat();
+    stream.write_all(&frame(kind::COMMANDS, &asked)).await.ok()?;
+    let Ok(Some((kind::COMMANDS, marked))) = read_frame(&mut stream).await else { return Some((false, Vec::new())) };
+    let mut commands = Vec::new();
+    while let Ok(Some((kind::COMMANDS, one))) = read_frame(&mut stream).await {
+        commands.extend(serde_json::from_slice::<commands::Command>(&one).ok());
+    }
+    Some((marked == [1], commands))
+}
+
 /// The terminal ended: its shell's group hung up, then killed. Returns once the holder has done it.
 pub async fn close(places: &Places, agent: &str, name: &str) {
     let dir = places.dir(agent, name);
@@ -338,6 +367,8 @@ struct Shared {
     /// What the running program has said it is doing (`status`), and its output being read for it.
     said: Mutex<status::Statuses>,
     scanner: Mutex<status::Scanner>,
+    /// The commands the shell ran, as it marked them (`commands`).
+    commands: Mutex<commands::Commands>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -390,20 +421,39 @@ fn quoted(word: &str) -> String {
 /// The person's login shell on the terminal `slave`, in its own session with that terminal as its controlling one,
 /// in `cwd`. With a `command`, the shell reads the person's profile as an interactive one does (where most people set
 /// `PATH`), then replaces itself with the program, so the program's end is the terminal's and its exit code is said.
-fn spawn_shell(slave: &OwnedFd, cwd: &Path, command: Option<&[String]>) -> std::io::Result<std::process::Child> {
+/// With none, the shell is taught to mark its commands when it is one that can be (`integration`), with files kept in
+/// the terminal's folder `dir`.
+fn spawn_shell(
+    slave: &OwnedFd,
+    dir: &Path,
+    cwd: &Path,
+    command: Option<&[String]>,
+) -> std::io::Result<std::process::Child> {
     let (env, shell) = person_environment();
     let name =
         Path::new(&shell).file_name().map_or_else(|| "zsh".to_owned(), |name| name.to_string_lossy().into_owned());
     let mut program = std::process::Command::new(&shell);
-    if let Some(command) = command {
-        let words: Vec<String> = command.iter().map(|word| quoted(word)).collect();
-        program.arg("-i").arg("-c").arg(format!("exec {}", words.join(" ")));
-    }
+    program.env_clear().envs(env);
     // A login shell, as a terminal app starts it.
+    let mut login = true;
+    match command {
+        Some(command) => {
+            let words: Vec<String> = command.iter().map(|word| quoted(word)).collect();
+            program.arg("-i").arg("-c").arg(format!("exec {}", words.join(" ")));
+        }
+        None => match integration::teach(&name, dir) {
+            Some(integration::Taught::Zsh { folder }) => {
+                program.env("ZDOTDIR", folder);
+            }
+            Some(integration::Taught::Bash { file }) => {
+                program.arg("--rcfile").arg(file);
+                login = false;
+            }
+            None => {}
+        },
+    }
     program
-        .arg0(format!("-{name}"))
-        .env_clear()
-        .envs(env)
+        .arg0(if login { format!("-{name}") } else { name })
         .current_dir(cwd)
         .stdin(std::process::Stdio::from(slave.try_clone()?))
         .stdout(std::process::Stdio::from(slave.try_clone()?))
@@ -444,6 +494,14 @@ fn show(shared: &Shared, bytes: Vec<u8>) {
     let _ = shared.output.send(bytes);
 }
 
+/// The terminal's width now.
+fn cols(fd: RawFd) -> u16 {
+    let mut size = libc::winsize { ws_row: 0, ws_col: 0, ws_xpixel: 0, ws_ypixel: 0 };
+    // SAFETY: TIOCGWINSZ writes one `winsize` to the pointer, which lives across the call.
+    unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &raw mut size) };
+    size.ws_col
+}
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -481,7 +539,7 @@ fn watch_shell(shared: Arc<Shared>, mut child: std::process::Child, ended: tokio
 }
 
 /// The shell's output, read on a thread (a blocking read of the master), into the ring and to every client; read for
-/// what the program says it is doing on the way.
+/// what the program says it is doing, and for the commands the shell marks, on the way.
 fn read_output(shared: Arc<Shared>) -> std::io::Result<()> {
     let fd = shared.master.try_clone()?;
     std::thread::spawn(move || {
@@ -500,7 +558,9 @@ fn read_output(shared: Arc<Shared>) -> std::io::Result<()> {
             // The program's question to the terminal is answered here and shown to no client; everything else is
             // shown as it came.
             let (shown, found) = locked(&shared.scanner).feed(&buffer[..read]);
-            for one in found {
+            // How much of what is shown the running command has been given as its output: everything but the marks.
+            let mut given = 0;
+            for (at, one) in found {
                 match one {
                     status::Found::Query(asked) => {
                         let _ = (&reader).write_all(&status::answer(asked));
@@ -513,8 +573,15 @@ fn read_output(shared: Arc<Shared>) -> std::io::Result<()> {
                             said.write(&shared.dir);
                         }
                     }
+                    status::Found::Mark(mark) => {
+                        let mut commands = locked(&shared.commands);
+                        commands.output(&shown[given..at.start]);
+                        given = at.end;
+                        commands.mark(mark, &crate::now(), cols(shared.master.as_raw_fd()));
+                    }
                 }
             }
+            locked(&shared.commands).output(&shown[given..]);
             if !shown.is_empty() {
                 show(&shared, shown);
             }
@@ -528,7 +595,7 @@ async fn hold(dir: &Path, socket_path: &Path, spec: &Spec) -> std::io::Result<()
     let pty = nix::pty::openpty(Some(&size), None).map_err(std::io::Error::from)?;
     close_on_exec(&pty.master)?;
     close_on_exec(&pty.slave)?;
-    let child = spawn_shell(&pty.slave, &spec.cwd, spec.command.as_deref())?;
+    let child = spawn_shell(&pty.slave, dir, &spec.cwd, spec.command.as_deref())?;
     std::fs::write(dir.join("pid"), format!("{}\n", child.id()))?;
     let (output, _) = broadcast::channel(256);
     let (ended_tx, mut ended_rx) = tokio::sync::watch::channel(false);
@@ -543,6 +610,7 @@ async fn hold(dir: &Path, socket_path: &Path, spec: &Spec) -> std::io::Result<()
         dir: dir.to_path_buf(),
         said: Mutex::default(),
         scanner: Mutex::default(),
+        commands: Mutex::default(),
     });
     // Nothing is said yet: what a holder before this one left in the folder was another program's.
     status::Statuses::default().write(dir);
@@ -589,10 +657,24 @@ async fn hold(dir: &Path, socket_path: &Path, spec: &Spec) -> std::io::Result<()
 
 async fn serve_client(shared: Arc<Shared>, stream: UnixStream) {
     let (mut reader, mut writer) = stream.into_split();
-    // The first frame: the client's size, a snapshot asked for, or a close.
+    // The first frame: the client's size, a snapshot or the last commands asked for, or a close.
     let Ok(Some((first, payload))) = read_frame(&mut reader).await else { return };
     if first == kind::CLOSE {
         hang_up(&shared).await;
+        return;
+    }
+    if first == kind::COMMANDS {
+        let Ok([count_high, count_low, lines @ ..]) = <[u8; 6]>::try_from(payload) else { return };
+        let (count, lines) = (u16::from_be_bytes([count_high, count_low]), u32::from_be_bytes(lines));
+        let (marked, last) = {
+            let kept = locked(&shared.commands);
+            (kept.marked(), kept.last(usize::from(count), usize::try_from(lines).unwrap_or(usize::MAX)))
+        };
+        let mut answer = frame(kind::COMMANDS, &[u8::from(marked)]);
+        for command in last {
+            answer.extend(frame(kind::COMMANDS, &serde_json::to_vec(&command).expect("a command is JSON")));
+        }
+        let _ = writer.write_all(&answer).await;
         return;
     }
     let ring = || replay::replayable(&locked(&shared.ring).iter().copied().collect::<Vec<u8>>());

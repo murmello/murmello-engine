@@ -1,5 +1,6 @@
-//! The shells beside an agent: listed, opened over a WebSocket (relayed to the terminal's holder), read as text, and
-//! closed. A terminal named in a path is opened in the agent's folder (its worktree when it has one) the first time.
+//! The shells beside an agent: listed, opened over a WebSocket (relayed to the terminal's holder), read as text or
+//! as the commands run in them, and closed. A terminal named in a path is opened in the agent's folder (its worktree
+//! when it has one) the first time.
 //! A terminal agent's program is one more of them, `agent` (`terminal_agents`): listed, attached to and read like the
 //! others, but never opened here and never closed here, since starting and ending the agent are what do either.
 
@@ -34,6 +35,7 @@ pub fn routes() -> Router<Arc<Engine>> {
         .route("/v1/agents/{id}/terminals", get(list))
         .route("/v1/agents/{id}/terminals/{name}", get(open).delete(close))
         .route("/v1/agents/{id}/terminals/{name}/output", get(read))
+        .route("/v1/agents/{id}/terminals/{name}/commands", get(commands))
 }
 
 /// `shell`, `shell-2`, `shell-3` …, and a terminal agent's `agent`.
@@ -94,6 +96,29 @@ async fn read(
     let (text, truncated) =
         terminals::read_text(&engine.terminals, &id, &name, lines).await.ok_or(TERMINAL_NOT_FOUND)?;
     ok(StatusCode::OK, json!({ "name": name, "text": text, "truncated": truncated }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommandsQuery {
+    last: Option<u16>,
+    lines: Option<u32>,
+}
+
+async fn commands(
+    State(engine): Shared,
+    Param((id, name)): Param<(String, String)>,
+    Query(query): Query<CommandsQuery>,
+) -> Answer {
+    agent_of(&engine, &id)?;
+    if !is_name(&name) {
+        return Err(INVALID_REQUEST);
+    }
+    let last = query.last.unwrap_or(10).clamp(1, terminals::commands::KEPT);
+    let lines = query.lines.unwrap_or(200).clamp(1, 10_000);
+    let (marked, commands) =
+        terminals::read_commands(&engine.terminals, &id, &name, last, lines).await.ok_or(TERMINAL_NOT_FOUND)?;
+    ok(StatusCode::OK, json!({ "name": name, "marked": marked, "commands": commands }))
 }
 
 async fn close(State(engine): Shared, Param((id, name)): Param<(String, String)>) -> Answer {

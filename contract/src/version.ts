@@ -9,7 +9,7 @@
  */
 export type ContractVersion = { generation: number; revision: number };
 
-export const contractVersion: ContractVersion = { generation: 1, revision: 1 };
+export const contractVersion: ContractVersion = { generation: 1, revision: 2 };
 
 /** How an engine fits an app: it `fits`, or the engine is too old or too new for what the app was built on. */
 export type EngineFit = 'fits' | 'engine_too_old' | 'engine_too_new';

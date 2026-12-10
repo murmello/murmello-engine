@@ -21,6 +21,7 @@ import type {
   restartAnswer,
   runtime,
   sendMessageRequest,
+  terminalCommands,
   terminalOutput,
   terminalRecord,
 } from '../index.ts';
@@ -45,6 +46,7 @@ export type FolderList = z.infer<typeof folderList>;
 export type InboxItem = z.infer<typeof inbox>['items'][number];
 export type Terminal = z.infer<typeof terminalRecord>;
 export type TerminalOutput = z.infer<typeof terminalOutput>;
+export type TerminalCommands = z.infer<typeof terminalCommands>;
 export type Restart = z.infer<typeof restartAnswer>;
 /** One event of an agent's conversation log, as the read route and the conversation's `event` message carry it. */
 export type ConversationEvent = z.infer<typeof conversationEvent>;

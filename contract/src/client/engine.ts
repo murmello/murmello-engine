@@ -17,6 +17,7 @@ import type {
   Runtime,
   SentMessage,
   Terminal,
+  TerminalCommands,
   TerminalOutput,
 } from './types.ts';
 
@@ -296,6 +297,15 @@ export class EngineClient {
   terminalText(agent: string, name: string, lines?: number): Promise<TerminalOutput> {
     const query = lines === undefined ? '' : `?lines=${lines}`;
     return this.call('GET', path(agent, `/terminals/${encodeURIComponent(name)}/output${query}`));
+  }
+
+  /** The last commands run in a terminal: `last` of them (10 when left out), each with its last `lines` (200). */
+  terminalCommands(agent: string, name: string, last?: number, lines?: number): Promise<TerminalCommands> {
+    const query = new URLSearchParams();
+    if (last !== undefined) query.set('last', String(last));
+    if (lines !== undefined) query.set('lines', String(lines));
+    const asked = query.size ? `?${query}` : '';
+    return this.call('GET', path(agent, `/terminals/${encodeURIComponent(name)}/commands${asked}`));
   }
 
   /** Follows the engine's events (`/v1/events`) until the answer's `close`. */

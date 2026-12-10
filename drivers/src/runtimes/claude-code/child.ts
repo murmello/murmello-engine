@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import type * as claudeSdk from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { listPeers, peerToolText, sendMessage } from '../../peers.js';
-import { engineFrom, listShells, readShell, shellToolText } from '../../shells.js';
+import { engineFrom, listShells, readShell, readShellCommands, shellToolText } from '../../shells.js';
 import { type GivenServer, givenServers } from '../../tool-servers.js';
 import { widgetBytes, widgetGuide, widgetToolText } from '../../widgets.js';
 import { listAgents, readAgent, sendToAgent, startAgent, stopAgent, workspaceToolText } from '../../workspace.js';
@@ -884,6 +884,26 @@ function shellTools(
         ({ name, lines }) => said(() => readShell(engine, name, lines ?? 200)),
         readOnly,
       ),
+      sdk.tool(
+        'read_shell_commands',
+        shellToolText.commands,
+        {
+          name: z
+            .string()
+            .regex(/^shell(-[0-9]{1,3})?$/)
+            .describe('The shell, as list_shells names it: shell, shell-2 …'),
+          count: z.number().int().min(1).max(50).optional().describe('How many of its last commands; 3 otherwise'),
+          lines: z
+            .number()
+            .int()
+            .min(1)
+            .max(2000)
+            .optional()
+            .describe('How many of the last lines of each one’s output; 200 otherwise'),
+        },
+        ({ name, count, lines }) => said(() => readShellCommands(engine, name, count ?? 3, lines ?? 200)),
+        readOnly,
+      ),
       ...others.tools,
       // A widget is drawn by the app from the call itself; the tool only says it was shown.
       sdk.tool('widget_guide', widgetToolText.guide, {}, async () => said(async () => widgetGuide), readOnly),
@@ -911,6 +931,7 @@ function shellTools(
     allowedTools: [
       'mcp__murmello__list_shells',
       'mcp__murmello__read_shell',
+      'mcp__murmello__read_shell_commands',
       ...others.allowed,
       'mcp__murmello__widget_guide',
       'mcp__murmello__show_widget',

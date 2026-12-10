@@ -16,10 +16,13 @@
 //! isn't base64 of plain text, is dropped whole. A report replaces its record completely.
 
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::Path;
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
+
+use super::commands::Mark;
 
 /// The longest whole sequence, from `ESC ]` through its end. One longer is no report, and is shown as it came.
 const MAX_SEQUENCE: usize = 4096;
@@ -294,6 +297,8 @@ pub enum Found {
     /// The program asked whether the terminal listens.
     Query(Terminator),
     Report(Report),
+    /// A shell said where its prompt begins, or where a command starts or ends (`commands`).
+    Mark(Mark),
 }
 
 /// The answer to a program's question, as bytes for its input.
@@ -307,9 +312,10 @@ pub fn answer(asked: Terminator) -> Vec<u8> {
     answer
 }
 
-/// Reads a program's output as it comes, in whatever pieces, for OSC 7501: what clients are shown (everything but the
-/// program's question to the terminal), and what was found. Bytes are held back only inside an escape sequence that
-/// may turn out to be one of these, at most `MAX_SEQUENCE` of them.
+/// Reads a program's output as it comes, in whatever pieces, for OSC 7501 and for the marks a shell puts around its
+/// commands (OSC 133, `commands`): what clients are shown (everything but the program's question to the terminal), and
+/// what was found. Bytes are held back only inside an escape sequence that may turn out to be one of these, at most
+/// `MAX_SEQUENCE` of them.
 #[derive(Default)]
 pub struct Scanner {
     /// The sequence being read, from its `ESC`: empty outside one.
@@ -317,8 +323,9 @@ pub struct Scanner {
 }
 
 impl Scanner {
-    /// `output` read: what to show of it and of what was held, and what it said.
-    pub fn feed(&mut self, output: &[u8]) -> (Vec<u8>, Vec<Found>) {
+    /// `output` read: what to show of it and of what was held, and what it said, each with where its sequence lies in
+    /// what is shown (nowhere, for the question).
+    pub fn feed(&mut self, output: &[u8]) -> (Vec<u8>, Vec<(Range<usize>, Found)>) {
         let (mut shown, mut found) = (Vec::with_capacity(output.len()), vec![]);
         for &byte in output {
             self.read(byte, &mut shown, &mut found);
@@ -326,7 +333,7 @@ impl Scanner {
         (shown, found)
     }
 
-    fn read(&mut self, byte: u8, shown: &mut Vec<u8>, found: &mut Vec<Found>) {
+    fn read(&mut self, byte: u8, shown: &mut Vec<u8>, found: &mut Vec<(Range<usize>, Found)>) {
         match self.held.len() {
             0 if byte == 0x1b => self.held.push(byte),
             0 => shown.push(byte),
@@ -355,14 +362,18 @@ impl Scanner {
                 };
                 if let Some(terminator) = ended {
                     let body = &self.held[2..self.held.len() - if terminator == Terminator::Bel { 1 } else { 2 }];
-                    match body.strip_prefix(b"7501;") {
+                    let at = shown.len();
+                    if body == b"7501;?" {
                         // The question is the holder's to answer: no client is shown it.
-                        Some(b"?") => found.push(Found::Query(terminator)),
-                        Some(report) => {
-                            found.extend(parse(report).map(Found::Report));
-                            shown.extend_from_slice(&self.held);
-                        }
-                        None => shown.extend_from_slice(&self.held),
+                        found.push((at..at, Found::Query(terminator)));
+                    } else {
+                        let said = match (body.strip_prefix(b"7501;"), body.strip_prefix(b"133;")) {
+                            (Some(report), _) => parse(report).map(Found::Report),
+                            (_, Some(mark)) => super::commands::parse(mark).map(Found::Mark),
+                            _ => None,
+                        };
+                        shown.extend_from_slice(&self.held);
+                        found.extend(said.map(|said| (at..shown.len(), said)));
                     }
                     self.held.clear();
                 } else if matches!(byte, 0x18 | 0x1a) || self.held.len() > MAX_SEQUENCE {

@@ -1,0 +1,3 @@
+if [[ -n $__murmello_theirs ]]; then ZDOTDIR=$__murmello_theirs; else unset ZDOTDIR; fi
+[[ -r ${ZDOTDIR:-$HOME}/.zlogin ]] && builtin source "${ZDOTDIR:-$HOME}/.zlogin"
+unset __murmello_dir __murmello_theirs

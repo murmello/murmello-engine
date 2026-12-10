@@ -415,6 +415,47 @@ export const terminalOutput = named(
   'TerminalOutput',
   'What a terminal shows: what the person ran in it and what came out, as the agent reads it too.',
 );
+const terminalCommandsQuery = z
+  .object({
+    last: z.coerce.number().int().min(1).max(50).optional().describe('How many of the last commands; 10 otherwise'),
+    lines: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(10_000)
+      .optional()
+      .describe('How many of the last lines of each one’s output; 200 otherwise'),
+  })
+  .strict();
+export const terminalCommand = named(
+  z.object({
+    line: z.string().nullable().describe('The line as it was typed; null when its shell didn’t say'),
+    output: z
+      .string()
+      .describe(
+        'What it printed, as plain text, colours and cursor moves taken out: its last lines, of its last 128 KiB',
+      ),
+    truncated: z.boolean().describe('Earlier lines of its output were left out'),
+    exit: z.number().int().nullable().describe('Its exit code; null while it runs, or when its shell didn’t say'),
+    startedAt: z.string(),
+    endedAt: z.string().nullable().describe('Null while it runs'),
+  }),
+  'TerminalCommand',
+  'One command a shell ran: its line, what it printed and how it ended, with no prompt or other command around it.',
+);
+export const terminalCommands = named(
+  z.object({
+    name: z.string(),
+    marked: z
+      .boolean()
+      .describe(
+        'Its shell marks where each command starts and ends, so its commands are kept. False for a shell the engine couldn’t teach to (neither zsh nor bash), for a terminal agent’s program, and for a terminal opened by an engine from before commands were kept: such a terminal has no commands here, and is read as text (`readTerminal`)',
+      ),
+    commands: z.array(terminalCommand).describe('The oldest first; one still running is the last'),
+  }),
+  'TerminalCommands',
+  'The last commands run in a terminal, as its shell marked them. The terminal keeps its last 50.',
+);
 const terminalNotFound = refuse(404, 'terminal_not_found', 'The agent has no terminal of that name');
 
 const terminalAppMessage = named(
@@ -1388,6 +1429,19 @@ export const agentRoutes: readonly Route[] = [
     params: terminalPath,
     query: terminalOutputQuery,
     answers: { 200: terminalOutput },
+    refusals: [agentNotFound, terminalNotFound],
+  }),
+  route({
+    operation: 'readTerminalCommands',
+    method: 'GET',
+    path: '/v1/agents/{id}/terminals/{name}/commands',
+    group: live,
+    summary: 'The last commands run in a terminal, each with its output and exit code',
+    description:
+      'A shell the engine starts (zsh or bash) writes a mark where its prompt begins, where a command starts to run and where it ends (operating system command 133), and the terminal keeps each command between them: one command’s own output and exit code, where `readTerminal` gives whatever the screen shows. The person’s own startup files are read as ever and are not changed. Needs `terminal`, as reading its text does; the agent reads them too, through its driver (`peer`).',
+    params: terminalPath,
+    query: terminalCommandsQuery,
+    answers: { 200: terminalCommands },
     refusals: [agentNotFound, terminalNotFound],
   }),
   route({

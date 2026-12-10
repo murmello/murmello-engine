@@ -1,0 +1,9 @@
+# The startup files this terminal's shell reads in place of the person's own. Each reads theirs in its turn, from the
+# folder they keep them in and at the top level, as zsh itself would have, so the shell starts as it does anywhere
+# else. The third then has the shell mark its commands (`zshrc`).
+__murmello_dir=$ZDOTDIR
+unset ZDOTDIR
+[[ -r $HOME/.zshenv ]] && builtin source "$HOME/.zshenv"
+# Theirs may have named another folder for the files that follow.
+__murmello_theirs=${ZDOTDIR-}
+ZDOTDIR=$__murmello_dir

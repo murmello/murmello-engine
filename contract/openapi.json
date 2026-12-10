@@ -3,7 +3,7 @@
   "info": {
     "title": "Murmello engine API",
     "description": "Every route an app uses on a machine’s Murmello engine: its agents and their conversation, terminals, ports, files, git and worktree; the boards; the coding agents installed; and its events. A refusal is `{ error: code }` with its status; each response lists its codes in x-codes. A WebSocket route says what its connection carries in x-websocket.",
-    "version": "1.1"
+    "version": "1.2"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "components": {
@@ -5034,6 +5034,81 @@
           "type",
           "cols",
           "rows"
+        ]
+      },
+      "TerminalCommand": {
+        "type": "object",
+        "properties": {
+          "line": {
+            "description": "The line as it was typed; null when its shell didn’t say",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "output": {
+            "type": "string",
+            "description": "What it printed, as plain text, colours and cursor moves taken out: its last lines, of its last 128 KiB"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "Earlier lines of its output were left out"
+          },
+          "exit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its exit code; null while it runs, or when its shell didn’t say"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "endedAt": {
+            "description": "Null while it runs",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "line",
+          "output",
+          "truncated",
+          "exit",
+          "startedAt",
+          "endedAt"
+        ]
+      },
+      "TerminalCommands": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "marked": {
+            "type": "boolean",
+            "description": "Its shell marks where each command starts and ends, so its commands are kept. False for a shell the engine couldn’t teach to (neither zsh nor bash), for a terminal agent’s program, and for a terminal opened by an engine from before commands were kept: such a terminal has no commands here, and is read as text (`readTerminal`)"
+          },
+          "commands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TerminalCommand"
+            },
+            "description": "The oldest first; one still running is the last"
+          }
+        },
+        "required": [
+          "name",
+          "marked",
+          "commands"
         ]
       },
       "TerminalList": {
@@ -12992,6 +13067,149 @@
             "description": "terminal_is_agent: It is a terminal agent’s program, which ending the agent ends",
             "x-codes": [
               "terminal_is_agent"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/terminals/{name}/commands": {
+      "get": {
+        "operationId": "readTerminalCommands",
+        "tags": [
+          "Live"
+        ],
+        "summary": "The last commands run in a terminal, each with its output and exit code",
+        "description": "A shell the engine starts (zsh or bash) writes a mark where its prompt begins, where a command starts to run and where it ends (operating system command 133), and the terminal keeps each command between them: one command’s own output and exit code, where `readTerminal` gives whatever the screen shows. The person’s own startup files are read as ever and are not changed. Needs `terminal`, as reading its text does; the agent reads them too, through its driver (`peer`).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(agent|shell(-([2-9]|[1-9][0-9]{1,2}))?)$"
+            }
+          },
+          {
+            "name": "last",
+            "in": "query",
+            "required": false,
+            "description": "How many of the last commands; 10 otherwise",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "required": false,
+            "description": "How many of the last lines of each one’s output; 200 otherwise",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The last commands run in a terminal, each with its output and exit code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalCommands"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found: No agent on this machine has that id\nterminal_not_found: The agent has no terminal of that name",
+            "x-codes": [
+              "agent_not_found",
+              "terminal_not_found"
             ],
             "content": {
               "application/json": {
