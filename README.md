@@ -46,7 +46,6 @@ read what they did. [cli/README.md](cli/README.md) has every command.
 | `drivers/`  | One driver per coding agent, speaking that agent's own protocol (Node).                |
 | `contract/` | The API the apps use to reach the engine, its version, and its client.                 |
 | `cli/`      | `murmello`: the engine from the command line, and as an MCP server.                    |
-| `docs/`     | How the parts fit: start with [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).            |
 
 ## The repositories
 

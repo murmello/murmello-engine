@@ -26,12 +26,6 @@ The same checks run on every push and pull request.
 
 - **One way to format.** Biome formats and lints TypeScript, JavaScript and JSON; rustfmt and Clippy hold the Rust.
   Don't argue with the formatter; change its settings in one place if something should change.
-- **The contract is the boundary.** An app reaches the engine only through the API declared in `contract/`. A new
-  capability is declared there first, and the contract's version says what was added (`contract/src/version.ts`).
-- **Nothing here knows an app.** The engine, its drivers and its command line build and run without any app, and read
-  nothing from one.
-- **Code runs on the person's computer.** Nothing here may require an account, a server of ours or a network
-  connection to work, other than the agents' own providers.
 - **Small, readable parts.** A file does one thing. Comments say how and why the code behaves, not who asked for it.
 - **No secrets and no personal data** in code, tests, fixtures or comments. They come from configuration or the
   environment.
