@@ -1,20 +1,3 @@
-//! What a program in a terminal says it is doing: the Program Status Protocol, OSC 7501
-//! (<https://www.superlogical.com/rex/docs/build/program-status>). A program writes
-//!
-//! ```text
-//! ESC ] 7501 ; state=working:app=cargo:progress=40 ESC \
-//! ```
-//!
-//! and the terminal keeps the latest report for the program itself and for each `id` it names, so anything in a
-//! terminal, another command-line agent included, can say it is idle, working, done, blocked on the person or failed,
-//! with no guessing from what is on the screen. A program may first ask whether the terminal listens (`ESC ] 7501 ; ?`),
-//! which the holder answers itself: the question is taken out of what clients are shown, so no terminal emulator
-//! drawing the output answers it a second time. Reports pass through to clients as they came.
-//!
-//! The rules are the specification's: a pair that is malformed or has a key this doesn't know is passed over; a report
-//! whose state is missing or unknown, or that breaks a size limit anywhere, or names a bad id, or whose `title` or `msg`
-//! isn't base64 of plain text, is dropped whole. A report replaces its record completely.
-
 use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
@@ -24,9 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::commands::Mark;
 
-/// The longest whole sequence, from `ESC ]` through its end. One longer is no report, and is shown as it came.
 const MAX_SEQUENCE: usize = 4096;
-/// The longest body, everything after `7501;`.
 const MAX_BODY: usize = MAX_SEQUENCE - 7 - 2;
 const MAX_KEY: usize = 16;
 const MAX_MSG_ENCODED: usize = 2732;
@@ -37,29 +18,20 @@ const MAX_APP: usize = 32;
 const MAX_ID: usize = 128;
 const MAX_ID_SEGMENT: usize = 32;
 const MAX_ID_DEPTH: usize = 8;
-/// The most records one terminal keeps beside the program's own; past it, the first in order goes.
 const MAX_RECORDS: usize = 256;
-/// What the holder answers a program that asks, after `ESC ] 7501 ;` and before the terminator the program used.
 const ANSWER: &[u8] = b"?:states=idle,working,done,blocked,error:kinds=permission,question,auth";
-/// The file in a terminal's folder that says its status, for whoever lists terminals.
 pub const FILE: &str = "status.json";
 
-/// What a program says it is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum State {
-    /// At rest, waiting for the person's next instruction.
     Idle,
     Working,
-    /// It finished a piece of work the person hasn't looked at yet.
     Done,
-    /// It can't go on until the person does something (`Kind`).
     Blocked,
-    /// It failed and stopped.
     Error,
 }
 
-/// What a blocked program needs from the person.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
@@ -68,30 +40,23 @@ pub enum Kind {
     Auth,
 }
 
-/// One record: the program's own, or one it named by an id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub state: State,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kind: Option<Kind>,
-    /// How far along, 0 to 100, when the program says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<u8>,
-    /// A stable name for the program, for a machine to match on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<String>,
-    /// A short label, and one line saying what it is doing or waiting for: the program's own words, for people.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub msg: Option<String>,
-    /// When its state last changed (Unix ms).
     pub since: u64,
 }
 
-/// A report as a program sent it, checked: which record it is about (none: the program's own), and what it says. `None`
-/// for the state removes the record and every record beneath it (`state=clear`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Report {
     pub id: Option<String>,
@@ -109,12 +74,10 @@ fn is_name(text: &[u8]) -> bool {
     !text.is_empty() && text.iter().all(|byte| NAME.contains(byte))
 }
 
-/// A value's own alphabet: a pair whose value has any other byte is passed over.
 fn is_value(text: &[u8]) -> bool {
     text.iter().all(|byte| NAME.contains(byte) || matches!(byte, b',' | b'/' | b'='))
 }
 
-/// Names joined by single slashes, within the limits.
 fn is_id(id: &[u8]) -> bool {
     let parts: Vec<&[u8]> = id.split(|byte| *byte == b'/').collect();
     id.len() <= MAX_ID
@@ -122,7 +85,6 @@ fn is_id(id: &[u8]) -> bool {
         && parts.iter().all(|part| part.len() <= MAX_ID_SEGMENT && is_name(part))
 }
 
-/// A `title` or `msg` decoded: base64 (its padding optional) of UTF-8 with no control character, at most `most` bytes.
 fn text_of(encoded: &[u8], most: usize) -> Option<String> {
     let decoded = if encoded.ends_with(b"=") {
         base64::engine::general_purpose::STANDARD.decode(encoded)
@@ -134,12 +96,10 @@ fn text_of(encoded: &[u8], most: usize) -> Option<String> {
     (text.len() <= most && !text.chars().any(char::is_control)).then_some(text)
 }
 
-/// The report in `body` (what follows `7501;`), or none when the specification says to drop it whole.
 pub fn parse(body: &[u8]) -> Option<Report> {
     if body.len() > MAX_BODY {
         return None;
     }
-    // Each pair, in order: the last of a key is the one read, but every one of them is held to its limit.
     let mut last: BTreeMap<&[u8], &[u8]> = BTreeMap::new();
     for pair in body.split(|byte| *byte == b':') {
         let Some(at) = pair.iter().position(|byte| *byte == b'=') else { continue };
@@ -148,8 +108,6 @@ pub fn parse(body: &[u8]) -> Option<Report> {
             return None;
         }
         if !is_value(value) {
-            // A pair with a byte no value has is passed over, but never an id: the report would then be about the
-            // program's own record, and a `clear` meant for one record would take them all.
             if key == b"id" {
                 return None;
             }
@@ -176,7 +134,6 @@ pub fn parse(body: &[u8]) -> Option<Report> {
         b"clear" => None,
         _ => return None,
     };
-    // Text that doesn't decode drops the report; none sent, or sent empty, is none.
     let text = |key: &[u8], most: usize| match last.get(key).filter(|value| !value.is_empty()) {
         Some(encoded) => text_of(encoded, most).map(Some),
         None => Some(None),
@@ -210,7 +167,6 @@ pub fn parse(body: &[u8]) -> Option<Report> {
     })
 }
 
-/// What a terminal's program has said: its own record, and each one it named.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Statuses {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -220,7 +176,6 @@ pub struct Statuses {
 }
 
 impl Statuses {
-    /// `report` taken at `now`: its record replaced whole, or cleared with everything beneath it. Whether anything changed.
     pub fn take(&mut self, report: Report, now: u64) -> bool {
         let before = self.clone();
         let Some(state) = report.state else {
@@ -237,7 +192,6 @@ impl Statuses {
             None => self.status.as_ref(),
             Some(id) => self.records.get(id),
         };
-        // When its state word last changed: kept while the program only says more of the same.
         let since = was.filter(|was| was.state == state).map_or(now, |was| was.since);
         let status = Status {
             state,
@@ -264,7 +218,6 @@ impl Statuses {
         self.status.is_none() && self.records.is_empty()
     }
 
-    /// Written beside the terminal's other files, whole (a reader never sees half of it); nothing kept once nothing is said.
     pub fn write(&self, dir: &Path) {
         let file = dir.join(FILE);
         if self.is_empty() {
@@ -278,30 +231,24 @@ impl Statuses {
         }
     }
 
-    /// What the terminal in `dir` last said, if anything.
     pub fn read(dir: &Path) -> Statuses {
         std::fs::read(dir.join(FILE)).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default()
     }
 }
 
-/// How a sequence ended: the program is answered with the same.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Terminator {
     Bel,
     St,
 }
 
-/// What the scanner found in a program's output.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Found {
-    /// The program asked whether the terminal listens.
     Query(Terminator),
     Report(Report),
-    /// A shell said where its prompt begins, or where a command starts or ends (`commands`).
     Mark(Mark),
 }
 
-/// The answer to a program's question, as bytes for its input.
 pub fn answer(asked: Terminator) -> Vec<u8> {
     let mut answer = b"\x1b]7501;".to_vec();
     answer.extend_from_slice(ANSWER);
@@ -312,19 +259,12 @@ pub fn answer(asked: Terminator) -> Vec<u8> {
     answer
 }
 
-/// Reads a program's output as it comes, in whatever pieces, for OSC 7501 and for the marks a shell puts around its
-/// commands (OSC 133, `commands`): what clients are shown (everything but the program's question to the terminal), and
-/// what was found. Bytes are held back only inside an escape sequence that may turn out to be one of these, at most
-/// `MAX_SEQUENCE` of them.
 #[derive(Default)]
 pub struct Scanner {
-    /// The sequence being read, from its `ESC`: empty outside one.
     held: Vec<u8>,
 }
 
 impl Scanner {
-    /// `output` read: what to show of it and of what was held, and what it said, each with where its sequence lies in
-    /// what is shown (nowhere, for the question).
     pub fn feed(&mut self, output: &[u8]) -> (Vec<u8>, Vec<(Range<usize>, Found)>) {
         let (mut shown, mut found) = (Vec::with_capacity(output.len()), vec![]);
         for &byte in output {
@@ -337,7 +277,6 @@ impl Scanner {
         match self.held.len() {
             0 if byte == 0x1b => self.held.push(byte),
             0 => shown.push(byte),
-            // After a lone ESC: an OSC begins with `]`; anything else is another sequence, shown as it came.
             1 if byte == b']' => self.held.push(byte),
             1 => {
                 shown.push(0x1b);
@@ -347,8 +286,6 @@ impl Scanner {
             _ => {
                 let escaped = self.held.last() == Some(&0x1b);
                 if escaped && byte != b'\\' {
-                    // That ESC began another sequence and cut this one short: it is shown as it came, and the ESC is
-                    // read as the next one's.
                     shown.extend_from_slice(&self.held[..self.held.len() - 1]);
                     self.held.clear();
                     self.held.push(0x1b);
@@ -364,7 +301,6 @@ impl Scanner {
                     let body = &self.held[2..self.held.len() - if terminator == Terminator::Bel { 1 } else { 2 }];
                     let at = shown.len();
                     if body == b"7501;?" {
-                        // The question is the holder's to answer: no client is shown it.
                         found.push((at..at, Found::Query(terminator)));
                     } else {
                         let said = match (body.strip_prefix(b"7501;"), body.strip_prefix(b"133;")) {
@@ -377,8 +313,6 @@ impl Scanner {
                     }
                     self.held.clear();
                 } else if matches!(byte, 0x18 | 0x1a) || self.held.len() > MAX_SEQUENCE {
-                    // Cancelled, or too long to be one of these: shown as it came. An ESC it ends on may begin the next
-                    // sequence, and stays to be read as that.
                     let next = usize::from(byte == 0x1b);
                     shown.extend_from_slice(&self.held[..self.held.len() - next]);
                     self.held.clear();
@@ -390,7 +324,6 @@ impl Scanner {
         }
     }
 
-    /// What was held of a sequence that never ended, when its program has: shown as it came.
     pub fn rest(&mut self) -> Vec<u8> {
         std::mem::take(&mut self.held)
     }

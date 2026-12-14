@@ -1,13 +1,3 @@
-//! Messages without a connection: one sent to an agent (`POST /v1/agents/{id}/messages`), one an agent sends to another
-//! on its board along the board's lines (`POST /v1/agents/{id}/send`), and the agents it may send to
-//! (`GET /v1/agents/{id}/peers`).
-//!
-//! A message is delivered to the agent's conversation host on a connection of the engine's own: the caller is named
-//! (`caller`), then the message (`deliver`), and the host answers at once what became of it (`delivered`): a turn
-//! started for it, handed to the running turn, held until the conversation is idle, or a duplicate. The host keeps what
-//! it holds across its own restarts, so whoever sent the message needn't stay. Sending wakes an agent: its host is
-//! started when it isn't running, and a message to an idle agent starts a turn, which starts its coding agent.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,11 +17,8 @@ use crate::ids;
 use crate::model::{AgentRecord, AgentState, Board, LinePermission};
 use crate::tokens::Caller;
 
-/// How long the host is waited for to say what became of a message, once it answers on its socket.
 const DELIVERED_WITHIN: Duration = Duration::from_secs(10);
-/// The longest message, in characters, as a conversation's prompt is.
 const MOST_TEXT: usize = 100_000;
-/// The longest handle (the contract's `PromptSender.handle`).
 const MOST_HANDLE: usize = 48;
 
 const AGENT_ENDED: Refusal = Refusal(StatusCode::CONFLICT, "agent_ended");
@@ -45,7 +32,6 @@ pub fn routes() -> Router<Arc<Engine>> {
         .route("/v1/agents/{id}/peers", get(peers))
 }
 
-/// When a message may go in: handed to the running turn where it can be, or only once the conversation is idle.
 #[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum When {
@@ -79,7 +65,6 @@ struct SendRequest {
     when: Option<When>,
 }
 
-/// A message's words: 1 to 100,000 characters.
 pub(super) fn text_valid(text: &str) -> Result<(), Refusal> {
     let length = text.chars().count();
     if length == 0 || length > MOST_TEXT {
@@ -88,12 +73,10 @@ pub(super) fn text_valid(text: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// A message's id, as the contract's `messageId` says: 1 to 64 of A-Z, a-z, 0-9, `_` and `-`.
 fn id_valid(id: &str) -> bool {
     (1..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
-/// An id for a message its sender gave none.
 pub(super) fn message_id() -> String {
     format!("msg-{}", ids::random_hex(12))
 }
@@ -125,7 +108,6 @@ async fn send_as_agent(
     let sender = agent_of(&engine, &id)?;
     let board = sender.board.as_deref().and_then(|board| engine.store.board(board));
     let named = board.as_ref().map(|board| handles(&engine, &board.id)).unwrap_or_default();
-    // By its id, wherever it is; by its handle, among the agents on the sender's board.
     let to = if ids::is_agent(&request.to) {
         engine.store.agent(&request.to).ok_or(AGENT_NOT_FOUND)?
     } else {
@@ -152,7 +134,6 @@ async fn peers(State(engine): Shared, Param(id): Param<String>) -> Answer {
     };
     let peers: Vec<Value> = handles(&engine, &board.id)
         .into_iter()
-        // An agent that is a program in a terminal has no conversation to take a message.
         .filter(|(other, _)| other.state != AgentState::Ended && other.command.is_none())
         .filter_map(|(other, handle)| {
             let may = reach(&board, &agent.id, &other.id);
@@ -164,9 +145,6 @@ async fn peers(State(engine): Shared, Param(id): Param<String>) -> Answer {
     ok(StatusCode::OK, json!({ "peers": peers }))
 }
 
-/// What agent `from` may do to agent `to` on their board: everything when `from` leads it; what a line from `from` to
-/// `to` carries; and a message where a line from `to` carries one back or `to` leads the board, since an answer goes
-/// back without a line of its own. Nothing to itself.
 fn reach(board: &Board, from: &str, to: &str) -> Vec<LinePermission> {
     if from == to {
         return Vec::new();
@@ -189,9 +167,6 @@ fn reach(board: &Board, from: &str, to: &str) -> Vec<LinePermission> {
     [LinePermission::DelegateTask, LinePermission::SendMessage].into_iter().filter(|each| may.contains(each)).collect()
 }
 
-/// Every agent on a board with its handle there, in the order they were made (the contract's `PromptSender.handle`):
-/// its name lowercased, each run of characters other than a-z and 0-9 one `-`, none at either end, cut to 48 (`agent`
-/// when nothing is left); a handle an agent made earlier has is followed by `-2`, `-3` … in its place, cut to fit.
 pub fn handles(engine: &Engine, board: &str) -> Vec<(AgentRecord, String)> {
     let mut agents: Vec<AgentRecord> =
         engine.store.agents().into_iter().filter(|agent| agent.board.as_deref() == Some(board)).collect();
@@ -206,7 +181,6 @@ pub fn handles(engine: &Engine, board: &str) -> Vec<(AgentRecord, String)> {
         .collect()
 }
 
-/// A name as a handle, before it is made unique.
 fn handle_base(name: &str) -> String {
     let mut handle = String::new();
     let mut gap = false;
@@ -224,18 +198,15 @@ fn handle_base(name: &str) -> String {
     if handle.is_empty() { "agent".to_owned() } else { handle }
 }
 
-/// The base cut to `most` bytes (it is ASCII), without a `-` left at its end.
 fn cut(base: &str, most: usize) -> &str {
     base[..base.len().min(most)].trim_end_matches('-')
 }
 
-/// The base, or the base with the first `-2`, `-3` … not used yet, cut to fit; marked used.
 fn unique(base: &str, used: &mut HashSet<String>) -> String {
     let plain = cut(base, MOST_HANDLE).to_owned();
     if used.insert(plain.clone()) {
         return plain;
     }
-    // A board holds far fewer agents than there are numbers: one not used yet is always found.
     let mut n = 2u32;
     loop {
         let suffix = format!("-{n}");
@@ -247,9 +218,6 @@ fn unique(base: &str, used: &mut HashSet<String>) -> String {
     }
 }
 
-/// The message delivered to the agent's conversation, its host started when it isn't running and followed: what became
-/// of it, as the host says (`delivered`). An agent that ended is refused `agent_ended`; one never started, `forbidden`
-/// to a caller that may not bring it up; one whose host can't be started, or doesn't say in time, `agent_unavailable`.
 pub(super) async fn deliver(
     engine: &Arc<Engine>,
     agent: &AgentRecord,
@@ -265,7 +233,6 @@ pub(super) async fn deliver(
     if agent.state == AgentState::Ended {
         return Err(AGENT_ENDED);
     }
-    // An agent that is a program in a terminal has no conversation, and no host to start for one.
     if agent.command.is_some() {
         return Err(AGENT_UNAVAILABLE);
     }

@@ -5,38 +5,11 @@ import { boardRecord } from './board-routes.ts';
 import { conversationFeatures } from './conversation.ts';
 import { type Refusal, type Route, route } from './route.ts';
 
-/**
- * The engine's own routes: what it is, the coding agents installed on this computer, and its events. The engine listens
- * on loopback alone, and a caller opens it with a token the engine gave as it started (`caller`).
- */
 const named = <T extends z.ZodType>(schema: T, id: string, description: string): T => {
   agentRouteSchemas.add(schema, { id, description });
   return schema;
 };
 
-/**
- * Who may call the engine. Three callers, each by the token it presents: the owner, with the token in `engine.json`,
- * used by the apps and the CLI on this computer, which may do everything; an agent's driver, bound to its agent; and the
- * person's other computers, with the token in `remote.json`, held to this machine's level (`RemoteAccess`) as it is at
- * each request. Both files are written anew, with new tokens, each time the engine starts.
- *
- * What a caller may do; each route needs one. `read`: every GET but a terminal, a terminal's output, a port's stream,
- * the computer's folders (`findFolders`) and the engine's own settings; listening to a conversation and to the events.
- * `send`: a conversation's `prompt`, `steer`, `cancel`, `mode` and `model`, attachments, and a message sent to an agent
- * (`sendMessage`). `answer`: answering an approval or a question. `manage`: boards; writes to an agent's worktree, git
- * and files. `start`: making, starting, restarting, forking, ending and purging agents, bringing up one never started
- * (opening its conversation, or sending it its first message), finding the folder one is made in (`findFolders`), and
- * making, renaming, removing, signing in and signing out the profiles they are made on, and asking for the Workspace
- * agent (`openWorkspaceAgent`).
- * `terminal`: opening, reading or closing a terminal, and a port's stream: bytes both ways to a shell or to whatever
- * listens on the port. `admin`: the engine's own settings (hooks, coding agent releases, `setRemoteAccess`) and the
- * tool servers its agents are given (`replaceToolServers`): the owner's alone. `peer`: acting as this agent: sending to
- * another agent along its board's lines (`sendAsAgent`), saying which worktree its session moved into or out of
- * (`adoptWorktree`, `leaveWorktree`), which folder it is in (`reportDirectory`) and what its session is titled
- * (`reportTitle`), reading the person's terminals beside it (`readTerminal`), taking the tool servers it is given,
- * keys and all (`takeToolServers`), and, for the Workspace agent, reaching the other agents (`workspace-routes.ts`):
- * an agent's own driver's alone, with `read`.
- */
 export const callerScopes = ['read', 'send', 'answer', 'manage', 'start', 'terminal', 'admin', 'peer'] as const;
 const callerScope = z.enum(callerScopes);
 
@@ -145,7 +118,6 @@ export const eventSilentSeconds = 40;
 
 const seq = z.number().int().min(1).describe('Its sequence number: increasing, never reused by this engine');
 
-/** What happened to an agent: the events a hook runs on. */
 export const lifecycleEventTypes = [
   'agent.turn.started',
   'agent.turn.ended',
@@ -195,14 +167,6 @@ export const engineEvent = named(
   'EngineEvent',
   'One frame of the engine’s events: a record as it is now, one gone, what happened to an agent, or a nudge to read something again.',
 );
-/**
- * What the person's other computers may do here, one level for all of them, each holding the one before it. `off`:
- * nothing but asking what this engine is and what its level is (`describeEngine`, `readRemoteAccess`). `view`: reading
- * the agents, their conversations, files and changes, and the events (`read`); no terminals and no previews. `control`:
- * messages, steering, stopping and answering, writes to their files and git, their terminals and the ports their
- * programs listen on (`send`, `answer`, `manage`, `terminal`). `full`: making, starting, restarting, forking and ending
- * agents too, and bringing up one never started (`start`). Never `admin` or `peer`.
- */
 export const remoteLevels = ['off', 'view', 'control', 'full'] as const;
 export const remoteAccess = named(
   z.object({ level: z.enum(remoteLevels) }).strict(),

@@ -8,16 +8,9 @@ import { ClaudeDriver } from './driver.js';
 import { listModels } from './models.js';
 import { update } from './update.js';
 
-/** The code Claude Code's Agent SDK refuses with for every sign-in failure: none, a 401, an expired or revoked token. */
 const authRequiredCode = -32000;
 const authRequired = /^Authentication required\b/i;
 
-/**
- * Claude Code, driven natively through Anthropic's Agent SDK: a child of the drivers' own program (`claude-child`) runs
- * the SDK's `query()` over an unmodified Claude Code, signed in as the person signed it in. The Claude Code it runs is
- * the copy the drivers hold (`copy.ts`), never one the person installed: the release in use is then one this driver
- * was checked against, whatever their own `claude` updates itself to.
- */
 export const claudeCode: Runtime = {
   type: 'claude-code',
   name: 'Claude Code',

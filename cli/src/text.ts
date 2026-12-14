@@ -2,14 +2,10 @@ import { homedir } from 'node:os';
 import { styleText } from 'node:util';
 import type { Agent, ConversationEvent, InboxItem } from '@murmello/contract/client';
 
-/** How the engine's answers read as plain text: aligned columns, and a conversation as one line per thing said. */
-
 type Style = Parameters<typeof styleText>[0];
 
-/** `text` styled when stdout is a terminal that takes colour; as it is otherwise (`NO_COLOR`, a pipe, a file). */
 export const paint = (style: Style, text: string) => styleText(style, text, { stream: process.stdout });
 
-/** Rows in columns as wide as their widest cell, the last left unpadded; the header dimmed. */
 export function table(header: string[], rows: string[][]): string {
   const widths = header.map((title, column) =>
     Math.max(title.length, ...rows.map((row) => (row[column] ?? '').length)),
@@ -22,13 +18,11 @@ export function table(header: string[], rows: string[][]): string {
   return [paint('dim', line(header)), ...rows.map(line)].join('\n');
 }
 
-/** Names and values, the values aligned. */
 export function pairs(rows: [string, string][]): string {
   const width = Math.max(0, ...rows.map(([name]) => name.length));
   return rows.map(([name, value]) => `${paint('dim', name.padEnd(width))}  ${value}`).join('\n');
 }
 
-/** How long ago `at` was, in its largest whole unit: `40s`, `3m`, `2h`, `5d`. */
 export function ago(at: string): string {
   const seconds = Math.max(0, Math.floor((Date.now() - new Date(at).getTime()) / 1000));
   if (Number.isNaN(seconds)) return at;
@@ -38,13 +32,11 @@ export function ago(at: string): string {
   return `${Math.floor(seconds / 86_400)}d`;
 }
 
-/** A full path under the person's home as `~/…`. */
 export function tilde(path: string): string {
   const home = homedir();
   return path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
 }
 
-/** What an agent is doing or waits for, in a few words; empty when nothing. */
 export function doing(agent: Agent): string {
   if (agent.waiting) return `waits for the person: ${agent.waiting.what}`;
   const [shell] = agent.waitingTerminals;
@@ -54,7 +46,6 @@ export function doing(agent: Agent): string {
   return '';
 }
 
-/** One of the inbox's items, in a line: what waits, in the item's own words where it has them. */
 export function waitsFor(item: InboxItem): string {
   if (item.approval) return item.approval.title;
   if (item.terminal) return item.terminal.status.msg ?? item.terminal.status.title ?? item.terminal.session;
@@ -68,17 +59,11 @@ const clock = (at: string) => {
 
 const toolMark = { pending: '·', running: '…', done: '✓', failed: '✗' } as const;
 
-/** The first line of `text`, and a mark when there was more. */
 const firstLine = (text: string) => {
   const [line = '', ...rest] = text.trim().split('\n');
   return rest.length ? `${line} …` : line;
 };
 
-/**
- * A page of a conversation as text: who said what, each tool call as one line (with its latest status, from the
- * updates on the page), approvals and notices marked. Thoughts, plans and turns starting are left out; a turn that ended
- * other than plainly says why.
- */
 export function conversationText(events: ConversationEvent[], options: { styled?: boolean } = {}): string {
   const style = (how: Style, text: string) => (options.styled === false ? text : paint(how, text));
   const tools = new Map<string, { status: keyof typeof toolMark; title: string; summary: string }>();

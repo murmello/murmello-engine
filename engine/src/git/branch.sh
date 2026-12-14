@@ -1,14 +1,3 @@
-# One of the branch menu's operations (OP, with A and B), then whether it changed anything (`changed`, 0 or 1) and the
-# branches as branches.sh lists them. A branch named to switch to, start from, merge or rebase onto is the repository's
-# own, else origin's; one only on origin is switched to as a branch of its own name following it. What isn't committed
-# comes along a switch; a merge or a rebase needs none (tracked), and one that stops at a conflict is undone. A switch
-# to the branch the folder is on, or a merge or rebase of a branch this one already holds, changes nothing and is
-# refused for nothing. A merge's or rebase's commits are by the repository's own author, else NAME and EMAIL.
-#  - switch A; create A from B (switched to, following nothing); rename A to B; delete A (never the one checked out
-#    here); merge A into this branch; rebase this branch onto A.
-# Exit 3: no such branch; 80: the branch exists; 81: it is checked out in another folder; 82: what isn't committed
-# would be overwritten; 83: something isn't committed; 84: it stopped at a conflict, and was undone; 85: not a branch's
-# name; 86: the folder is on it. Arguments: folder path op a b name email.
 WS=$1 P=$2 OP=$3 A=$4 B=$5 NAME=$6 EMAIL=$7
 unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
 repository_at
@@ -64,7 +53,6 @@ case "$OP" in
     git branch -q -D "$A" >/dev/null;;
   merge|rebase)
     R=$(ref "$A")
-    # Nothing to bring in: this branch holds all of A already, and for a rebase its own commits follow A in one line.
     if git merge-base --is-ancestor "$R" HEAD 2>/dev/null && { [ "$OP" = merge ] || [ -z "$(git rev-list --merges "$R"..HEAD 2>/dev/null | head -n 1)" ]; }; then
       DID=0
     else

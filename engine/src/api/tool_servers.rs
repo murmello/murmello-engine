@@ -1,6 +1,3 @@
-//! The tool servers the engine gives its agents (`tool_servers`): replaced whole by the app on this computer, listed
-//! without their keys, and taken with them by an agent's own driver.
-
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::get;
@@ -22,7 +19,6 @@ struct ToolServerList {
     servers: Vec<ToolServer>,
 }
 
-/// Where each is, and nothing it is reached with.
 fn named(servers: Option<&[ToolServer]>) -> serde_json::Value {
     match servers {
         Some(servers) => {
@@ -43,8 +39,6 @@ async fn replace(State(engine): Shared, Body(body): Body<ToolServerList>) -> Ans
     ok(StatusCode::OK, json!({ "servers": named(engine.tool_servers.given().as_deref()) }))
 }
 
-/// Answered to the agent's own driver alone. The owner holds every scope, and the app's page asks as the owner: the
-/// keys are not for it to read back.
 async fn take(State(engine): Shared, Extension(caller): Extension<Caller>, Path(id): Path<String>) -> Answer {
     if caller.agent.as_deref() != Some(id.as_str()) {
         return Err(Refusal(StatusCode::FORBIDDEN, "forbidden"));

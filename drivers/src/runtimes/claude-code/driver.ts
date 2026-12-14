@@ -45,14 +45,6 @@ import {
 } from './tools.js';
 import type { FromClaude, SdkMessage, SdkModel, SdkStoredMessage, ToClaude } from './wire.js';
 
-/**
- * Claude Code's conversation through its own Agent SDK, with no protocol in between: a child runs the SDK's `query()` as
- * the person (claude-child.ts) and passes the SDK's own messages through (claude-wire.ts); this driver
- * turns them into the conversation the apps read. Claude Code's queue is
- * the conversation's: a message written mid-turn is read between two tool rounds, as in its terminal (`steer`). Its
- * subagents (the Task tool) are followed by the tool call that started them and their messages' `parent_tool_use_id`.
- */
-
 type Block = { type: string; [key: string]: unknown };
 type ToolCall = {
   kind: string;
@@ -70,31 +62,24 @@ type ToolSeen = {
   latest: string | undefined;
   at: number;
   timer: NodeJS.Timeout | null;
-  /** When it began to run, as this driver saw it live: its call, or the person's yes to it. */
   began?: number;
 };
-/** A message handed to Claude Code's queue mid-turn (`steer`): its own prompt, answered where it is taken up. */
 type Handed = {
   uuid: string;
   text: string;
   answer: Promise<{ stopReason: string }>;
   taken: (how: 'injected' | 'idle' | 'withdrawn') => void;
   said: boolean;
-  /** Taken back before the turn read it (`withdraw`). */
   withdrawn?: boolean;
 };
 type Pending = { resolve: (reason: string) => void; reject: (error: unknown) => void };
-/** A task Claude Code runs (a shell command, a subagent), as its task messages say it; listed once in the background. */
 type TaskSeen = Omit<BackgroundTask, 'output'> & { background: boolean; summary?: string };
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-/** The model Claude Code names on a reply no model wrote: a command's answer, or its own words about an error. */
 const synthetic = '<synthetic>';
-/** A count of tokens in thousands, as a compaction is said: 31k. */
 const thousands = (value: number) => (value < 1000 ? `${Math.round(value)}` : `${Math.round(value / 1000)}k`);
-/** Claude Code's word for a kind of task, as the app's list names it. */
 const taskKind = (type: unknown) =>
   type === 'local_bash'
     ? 'shell'
@@ -103,7 +88,6 @@ const taskKind = (type: unknown) =>
       : text(type)
           .replace(/^local_/, '')
           .slice(0, 40) || 'task';
-/** A task's state as Claude Code says it (`task_updated`, `task_notification`), as the app's list says it. */
 const taskStatus = (status: unknown): BackgroundTask['status'] | null =>
   status === 'completed'
     ? 'done'
@@ -114,12 +98,10 @@ const taskStatus = (status: unknown): BackgroundTask['status'] | null =>
         : status === 'running' || status === 'pending'
           ? 'running'
           : null;
-/** A time Claude Code said (an ISO string, or milliseconds), as an ISO string; none when it isn't one. */
 const isoOf = (value: unknown) => {
   const at = typeof value === 'string' || typeof value === 'number' ? new Date(value) : null;
   return at && !Number.isNaN(at.getTime()) ? at.toISOString() : undefined;
 };
-/** A command as stored in a session (`<command-name>/usage</command-name>` …): as it was typed, `/usage args`. */
 function storedCommand(words: string): string | null {
   const name = /<command-name>\/?([^<]+)<\/command-name>/.exec(words)?.[1]?.trim();
   if (!name) return null;
@@ -130,10 +112,6 @@ const storedOutput = (words: string) =>
   /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/.exec(words)?.[1]?.trim();
 const statusOf = (status: string): ToolStatus =>
   status === 'completed' ? 'done' : status === 'failed' ? 'failed' : status === 'pending' ? 'pending' : 'running';
-/**
- * The engine's mode ids (`GET /v1/runtimes`, which names and describes them) as Claude Code names its permission modes:
- * only the translation lives here, so the list is said once.
- */
 const claudeModes: Record<string, 'auto' | 'default' | 'acceptEdits' | 'plan' | 'bypassPermissions'> = {
   auto: 'auto',
   manual: 'default',
@@ -154,7 +132,6 @@ const resumeRefused: ConversationEntry = {
   code: 'resume_refused',
   text: 'The earlier conversation couldn’t be reopened here, so a new one started. The earlier one is in the agent’s history in the terminal.',
 };
-/** A step a subagent says, at most this long. */
 const stepLimit = 80;
 const firstLine = (value: string, limit: number) => {
   const line =
@@ -164,13 +141,7 @@ const firstLine = (value: string, limit: number) => {
       .find(Boolean) ?? '';
   return line.length > limit ? `${line.slice(0, limit - 1)}…` : line;
 };
-/** The note Claude Code leaves as a subagent's tool text when it hands the report back as a message of its own. */
 const handbackNote = /^This agent['’]s report was delivered to you as a message\b/;
-/**
- * What a finished subagent answered, for its row: the first line of its answer. Handed back as a message of its own
- * (`handback` in the tool's structured result), the answer is that result's `handbackReport.text`, and the tool's text is
- * only a note saying where it went: read back from the session, which keeps the text alone, that note is no answer.
- */
 function subagentAnswer(output: string, raw: unknown): string {
   const report =
     raw && typeof raw === 'object'
@@ -180,7 +151,6 @@ function subagentAnswer(output: string, raw: unknown): string {
   const line = firstLine(output, 200);
   return handbackNote.test(line) ? '' : line;
 }
-/** The runtime is gone: what a turn waiting, a request or a session opening is answered with. */
 const unavailable = 'agent_unavailable';
 class Unavailable extends Error {
   constructor() {
@@ -205,27 +175,17 @@ export class ClaudeDriver implements ConversationDriver {
   private buffered = { message: '', thought: '' };
   private streamed = { text: false, thinking: false };
   private lastUsage = 0;
-  /** What the turn open now has spent, over each result Claude Code said for it. */
   private spent: TurnUsage | null = null;
-  /**
-   * The session's running cost as its last result said it (Claude Code says the total so far, not each turn's): known
-   * from a new session's start, not from a reopened one's, whose first total carries turns this driver never saw.
-   */
   private costSoFar: number | null = null;
-  /** Its tokens are billed one by one: only then is a turn's cost said (on a subscription it isn't charged). */
   private billed = false;
-  /** The model of the last reply in the conversation's own loop (a subagent's aren't), for the turn's usage. */
   private replyModel: string | null = null;
-  /** Its tasks by their ids, in the order made, and the subjects of those asked for and not yet made. */
   private readonly planTasks = new Map<string, { text: string; status: 'pending' | 'in_progress' | 'completed' }>();
   private readonly creating = new Map<string, string>();
   private readonly tools = new Map<string, ToolCall & { name: string }>();
   private readonly details = new Map<string, ToolSeen>();
   private readonly detailEvery: number;
   private readonly now: () => number;
-  /** Every tool call waiting on the person (several at once), by approval id. */
   private readonly asked = new Map<string, (option: string | null) => void>();
-  /** The person's messages by the uuid each was sent with, until each is answered, and which is the turn's now. */
   private readonly pending = new Map<string, Pending>();
   private waiting: string[] = [];
   private turnOf: string | null = null;
@@ -233,27 +193,16 @@ export class ClaudeDriver implements ConversationDriver {
   private open = false;
   private cancelled = false;
   private handed: Handed[] = [];
-  /** The uuid of the assistant message whose words are buffered now: the mark of the `message` entry they become. */
   private replyMark: string | null = null;
-  /** Messages being taken back from Claude Code's queue (`withdraw`), by uuid, until it answers. */
   private readonly withdrawing = new Set<string>();
-  /** The turn asked to make way (`sendNow`), and the message it makes way for, until that turn ends. */
   private yielding: string | null = null;
   private sendingNow: string | null = null;
-  /** The subagents the turn has started, by the tool call that started each. */
   private readonly subagents = new Map<string, SubagentEntry>();
-  /** The subagents running in the background, by the tool call that started each: the turn ends without waiting on
-   *  them, and they run on, between turns too, until Claude Code says they settled (`task_notification`). */
   private readonly behind = new Set<string>();
-  /** The tool call that started each of Claude Code's tasks, by the task's id, until the task settles. */
   private readonly taskCalls = new Map<string, string>();
-  /** The command the running turn was typed as (`/usage`), whose answer no model writes: said as a `command` entry. */
   private commandTurn: string | null = null;
-  /** The session was cleared (`/clear`): the one Claude Code goes on in is named by the next message that says one. */
   private renewing = false;
-  /** The tasks Claude Code runs, by id, in the order they started, as its task messages say them (at most 100). */
   private readonly background = new Map<string, TaskSeen>();
-  /** Where the conversation's entries go: the host, or a history being read back (`start`'s `history`). */
   private sink: Pick<DriverEvents, 'event' | 'delta'>;
 
   constructor(
@@ -278,16 +227,12 @@ export class ClaudeDriver implements ConversationDriver {
   get inProgress() {
     return { ...this.buffered };
   }
-  /** Claude Code's queue takes a message mid-turn. */
   get steers() {
     return true;
   }
   async models() {
     return this.current ? this.offered : null;
   }
-  /** What fills the session's context, as Claude Code's `/context` counts it; said through `on.context`. `summary` is
-   *  quick (from the last reply's usage and estimates); `full` counts each part. A session that isn't open, or a Claude
-   *  Code too old to say, says nothing. */
   async contextParts(detail: 'summary' | 'full' = 'full'): Promise<void> {
     const answer = await this.request((rid) => ({ op: 'context', rid, detail })).catch(() => null);
     const said = answer?.context;
@@ -297,14 +242,11 @@ export class ClaudeDriver implements ConversationDriver {
       size: said.rawMaxTokens,
       parts: said.categories,
       files: said.memoryFiles,
-      // An array where Claude Code lists them; else an object whose `skillFrontmatter` does.
       skills: Array.isArray(said.skills) ? said.skills : (record(said.skills).skillFrontmatter ?? []),
       tools: said.mcpTools?.filter((tool) => tool.isLoaded !== false),
     });
     if (parts) this.on.context?.(parts);
   }
-  /** The session's MCP servers, as Claude Code's `/mcp` lists them; said through `on.mcp`. A session that isn't open,
-   *  or a Claude Code too old to say, says nothing. */
   async mcpServers(): Promise<void> {
     const answer = await this.request((rid) => ({ op: 'mcp', rid })).catch(() => null);
     if (!answer?.mcp || answer.error) return;
@@ -326,30 +268,23 @@ export class ClaudeDriver implements ConversationDriver {
     );
   }
 
-  /** One MCP server reconnected, enabled or disabled; rejects in Claude Code's words when it can't be. */
   async mcpAct(server: string, act: McpAct): Promise<void> {
     const answer = await this.request((rid) => ({ op: 'mcp-act', rid, server, act }));
     if (answer.error) throw new Error(answer.error);
   }
 
-  /** What one of Claude Code's dialogs shows, in sections of plain lines (`panels.ts`). */
   async panel(name: PanelName): Promise<PanelSection[]> {
     const answer = await this.request((rid) => ({ op: 'panel', rid, name }));
     if (answer.error) throw new Error(answer.error);
     return panelSections(name, answer.panel, this.billed);
   }
 
-  /** A side question (`/btw`): Claude Code answers it from the session it holds, which it leaves as it was. */
   async aside(question: string): Promise<string | null> {
     const answer = await this.request((rid) => ({ op: 'aside', rid, text: question }));
     if (answer.error) throw new Error(answer.error);
     return answer.aside ?? null;
   }
 
-  /**
-   * The tasks run in the background of the session, the newest first, as Claude Code's task messages said them (it
-   * lists none on request): a shell task with the end of its output, a subagent with the summary it ended with.
-   */
   async tasks(): Promise<BackgroundTask[]> {
     const listed = [...this.background.values()].filter((task) => task.background).reverse();
     const shells = listed.filter((task) => task.kind === 'shell').map((task) => task.id);
@@ -362,15 +297,12 @@ export class ClaudeDriver implements ConversationDriver {
     });
   }
 
-  /** Stops a background task; the list is said again as Claude Code says it stopped. */
   async stopTask(id: string): Promise<void> {
-    // Claude Code takes an id it doesn't know without a word: one this session never ran is refused here.
     if (!this.background.get(id)?.background) throw new Error('No such task.');
     const answer = await this.request((rid) => ({ op: 'task-stop', rid, id }));
     if (answer.error) throw new Error(answer.error);
   }
 
-  /** The background tasks said to the host, as they are now. */
   private sayTasks() {
     if (this.sink !== this.on || !this.on.tasks) return;
     void this.tasks()
@@ -378,13 +310,11 @@ export class ClaudeDriver implements ConversationDriver {
       .catch(() => {});
   }
 
-  /** What a task message says of a task: started, changed, ended, or the set running in the background now. */
   private taskListed(message: SdkMessage) {
     const id = text(message.task_id);
     const now = new Date(this.now()).toISOString();
     if (message.subtype === 'task_started' && id) {
       if (message.skip_transcript === true || message.ambient === true) return;
-      // The set running in the background may have named it first: it keeps the time it was first seen.
       const known = this.background.get(id);
       this.background.set(id, {
         id: id.slice(0, 200),
@@ -443,13 +373,11 @@ export class ClaudeDriver implements ConversationDriver {
   effort() {
     return this.effortNow;
   }
-  /** The last of the runtime's error output, for a notice when it fails to start. */
   get lastError() {
     return this.stderr;
   }
 
   private launch() {
-    // A new process runs none of the last one's tasks.
     this.background.clear();
     const [command, ...args] = this.config.argv;
     const child = spawn(command!, args, {
@@ -463,9 +391,7 @@ export class ClaudeDriver implements ConversationDriver {
       this.stderr = (this.stderr + chunk).slice(-4096);
       this.on.output?.(chunk);
     });
-    child.stdin.on('error', () => {
-      /* the child went away; `exit` says so */
-    });
+    child.stdin.on('error', () => {});
     createInterface({ input: child.stdout }).on('line', (line) => {
       let message: FromClaude;
       try {
@@ -547,7 +473,6 @@ export class ClaudeDriver implements ConversationDriver {
     return { sessionId: this.current!, resumed, ...(history ? { history } : {}) };
   }
 
-  /** The session is open: its commands, models and effort known, and the profile's choices applied (`setup`). */
   private async applyOpened(opened: Extract<FromClaude, { type: 'opened' }>, setup = true) {
     this.modelNow = opened.model;
     this.billed = opened.billed;
@@ -559,7 +484,6 @@ export class ClaudeDriver implements ConversationDriver {
       for (const call of calls) await this.choose(call.configId, call.value);
       for (const words of warnings) this.on.event({ kind: 'notice', code: 'setting_left_out', text: words });
     }
-    // Best effort: what it offers is for the model picker, never a reason a session doesn't start.
     try {
       const report = opened.models.length
         ? sanitizeModels({
@@ -574,12 +498,9 @@ export class ClaudeDriver implements ConversationDriver {
         : null;
       this.offered = report;
       if (report) this.on.models?.(report);
-    } catch {
-      /* the picker keeps what it had */
-    }
+    } catch {}
   }
 
-  /** The model, effort and mode the session offers, as the profile's choices are made among them (`setup.choices`). */
   private options(models: SdkModel[], effort: string | null): SessionConfigOption[] {
     const options: SessionConfigOption[] = [];
     const model = models.find((each) => each.value === this.modelNow)?.value ?? models[0]?.value;
@@ -592,7 +513,6 @@ export class ClaudeDriver implements ConversationDriver {
         currentValue: model,
         options: models.map((each) => ({ value: each.value, name: each.displayName, description: each.description })),
       });
-    // Every level a model of its offers; a level the model in use doesn't take is Claude Code's to clamp.
     const levels = Object.keys(effortNames).filter((level) =>
       models.some((each) => each.supportedEffortLevels?.includes(level)),
     );
@@ -649,12 +569,10 @@ export class ClaudeDriver implements ConversationDriver {
     if (choice.fast !== undefined) await this.choose('fast', choice.fast ? 'on' : 'off');
   }
 
-  /** Whether it answers in fast mode: off until chosen (Claude Code's own setting is the flag's while this runs). */
   fast() {
     return this.fastNow;
   }
 
-  /** A mode by the engine's id, said to Claude Code in its own name (`manual` is its `default`). */
   async setMode(mode: string) {
     if (!this.current) throw new Error('mode_invalid');
     await this.choose('mode', mode);
@@ -679,8 +597,6 @@ export class ClaudeDriver implements ConversationDriver {
         this.ask(message);
         return;
       case 'ended':
-        // Claude Code exited, and its session with it: the child goes too, so a turn waiting ends as when the runtime's
-        // process exits, and the host starts it again as it does then. While a session opens, its answer says how it went.
         if (this.opening) return;
         if (message.error) this.stderr = `${this.stderr}${message.error}\n`.slice(-4096);
         this.child?.kill('SIGTERM');
@@ -724,17 +640,13 @@ export class ClaudeDriver implements ConversationDriver {
       const uuid = message.command_uuid;
       if (message.state === 'started') {
         this.waiting = this.waiting.filter((each) => each !== uuid);
-        // A message handed over mid-turn is read here: its line goes in now, after what came before it and before the
-        // reply that answers it, which follows in the same lines.
         const handed = this.handed.find((each) => each.uuid === uuid && !each.said);
         if (handed) this.take(handed);
-        // Taken up while another runs: that one is answered here, and the turn goes on under this one.
         if (this.turnOf && this.turnOf !== uuid)
           this.settle(this.turnOf, this.stopped.has(this.turnOf) ? 'cancelled' : 'end_turn');
         this.turnOf = uuid;
       } else if (message.state === 'cancelled') {
         if (this.turnOf === uuid) this.turnOf = null;
-        // Taken back as asked: it was never read, and nothing waits on it.
         const handed = this.withdrawing.has(uuid) ? this.handed.find((each) => each.uuid === uuid) : undefined;
         if (handed) this.dropHanded(handed);
         else this.settle(uuid, 'cancelled');
@@ -752,7 +664,6 @@ export class ClaudeDriver implements ConversationDriver {
       return;
     }
     if (message.type === 'system' && message.subtype === 'compact_boundary') {
-      // What it summed up is said as a notice; the summary itself (the user message that follows) is the runtime's own.
       this.flush();
       const said = record(message.compact_metadata);
       const before = said.pre_tokens,
@@ -770,7 +681,6 @@ export class ClaudeDriver implements ConversationDriver {
       return;
     }
     if (message.type === 'system' && message.subtype === 'commands_changed') {
-      // The whole list again, after skills or plugins were reloaded or found as the session works.
       if (Array.isArray(message.commands) && this.sink === this.on) {
         this.advertised = listedCommands(message.commands);
         this.on.commands(this.advertised);
@@ -781,8 +691,6 @@ export class ClaudeDriver implements ConversationDriver {
       message.type === 'system' &&
       (message.subtype?.startsWith('task_') || message.subtype === 'background_tasks_changed')
     ) {
-      // Heard twice over: for the list of what runs in the background, and for the subagents among them, whose rows
-      // in the conversation settle when Claude Code says so.
       this.taskListed(message);
       if (message.subtype?.startsWith('task_')) this.taskSaid(message);
       return;
@@ -811,7 +719,6 @@ export class ClaudeDriver implements ConversationDriver {
     if (message.type === 'assistant') {
       const model = (message.message as { model?: unknown })?.model;
       const blocks = ((message.message as { content?: unknown })?.content ?? []) as Block[];
-      // A command's own answer (`/usage`): no model wrote it, and it is said whole as what the command said.
       if (model === synthetic && this.commandTurn) {
         this.flush();
         const words = blocks
@@ -823,12 +730,9 @@ export class ClaudeDriver implements ConversationDriver {
         return;
       }
       if (typeof model === 'string') this.replyModel = model;
-      // The words streamed before it are this message's: the reply they become is marked with its uuid, the last one
-      // when a reply spans several.
       if (typeof message.uuid === 'string' && blocks.some((block) => block.type === 'text'))
         this.replyMark = message.uuid;
       for (const block of blocks) {
-        // Words the stream already said aren't said twice; a reply that came whole (no stream) is said here.
         if (block.type === 'text' && !this.streamed.text) this.said('message', text(block.text));
         if (block.type === 'thinking' && !this.streamed.thinking) this.said('thought', text(block.thinking));
         if (block.type === 'tool_use') this.toolUse(block);
@@ -849,10 +753,6 @@ export class ClaudeDriver implements ConversationDriver {
     }
   }
 
-  /**
-   * The conversation was cleared (`/clear`): what Claude Code knew of it is gone, and it goes on in a session of its
-   * own making, named by the next message that says one (`renewed`). The conversation says so, and starts its cost again.
-   */
   private reset() {
     this.flush();
     this.flushDetails();
@@ -865,14 +765,12 @@ export class ClaudeDriver implements ConversationDriver {
     this.sink.event({ kind: 'cleared' });
   }
 
-  /** The session Claude Code went on in after a clear: the one the host keeps, and reopens on its next start. */
   private renewed(message: SdkMessage) {
     if (!this.renewing || typeof message.session_id !== 'string' || !message.session_id) return;
     this.renewing = false;
     this.current = message.session_id;
   }
 
-  /** The task list as its plan, whole. */
   private sayPlan() {
     this.sink.event({ kind: 'plan', entries: [...this.planTasks.values()].map((task) => ({ ...task })) });
   }
@@ -882,7 +780,6 @@ export class ClaudeDriver implements ConversationDriver {
     const id = text(block.id),
       name = text(block.name),
       input = (block.input && typeof block.input === 'object' ? block.input : {}) as Record<string, unknown>;
-    // Its task list, kept here as its calls make and change it, and said whole as its plan each time.
     if (name === 'TaskCreate' && typeof input.subject === 'string') this.creating.set(id, input.subject);
     if (name === 'TaskUpdate' && typeof input.taskId === 'string') {
       const task = this.planTasks.get(input.taskId);
@@ -925,7 +822,6 @@ export class ClaudeDriver implements ConversationDriver {
       latest: words.detail,
       at: this.now(),
       timer: null,
-      // A history read back has no times of its own: what it ran for is unknown.
       ...(this.sink === this.on ? { began: this.now() } : {}),
     });
     this.sink.event({
@@ -962,7 +858,6 @@ export class ClaudeDriver implements ConversationDriver {
     const known = this.tools.get(id);
     const output = resultText(block.content);
     const failed = block.is_error === true;
-    // An edit keeps its diff as what it shows; any other tool shows what it printed.
     const keepDiff =
       known && (known.name === 'Edit' || known.name === 'Write' || known.name === 'MultiEdit') && !failed;
     const call = {
@@ -985,7 +880,6 @@ export class ClaudeDriver implements ConversationDriver {
     const subject = this.creating.get(id);
     if (subject !== undefined) {
       this.creating.delete(id);
-      // Its id as Claude Code gave it; numbered in order, as Claude Code numbers them, where the result doesn't say.
       const made = (raw as { task?: { id?: unknown } } | undefined)?.task?.id;
       if (!failed) {
         this.planTasks.set(typeof made === 'string' ? made : String(this.planTasks.size + 1), {
@@ -996,7 +890,6 @@ export class ClaudeDriver implements ConversationDriver {
       }
     }
     const subagent = this.subagents.get(id);
-    // One sent to the background answers its call at once, that it was launched: it runs on, and settles later.
     if (subagent && !failed && (raw as { status?: unknown } | undefined)?.status === 'async_launched')
       this.behind.add(id);
     if (subagent && subagent.state === 'running' && !this.behind.has(id)) {
@@ -1010,10 +903,6 @@ export class ClaudeDriver implements ConversationDriver {
     }
   }
 
-  /**
-   * A tool's change, logged when its status or summary changes, and its growing output at most once every `detailEvery`.
-   * `result`: what is known of it once it has its result (the files it found, its exit code, how long it ran).
-   */
   private toolChanged(
     id: string,
     status: ToolStatus,
@@ -1088,7 +977,6 @@ export class ClaudeDriver implements ConversationDriver {
     this.tools.clear();
   }
 
-  /** A subagent's entry, said only when it changes. */
   private subagent(entry: SubagentEntry) {
     const before = this.subagents.get(entry.id);
     this.subagents.set(entry.id, entry);
@@ -1096,10 +984,6 @@ export class ClaudeDriver implements ConversationDriver {
     this.sink.event(entry);
   }
 
-  /**
-   * What Claude Code says of its tasks: which run in the background (started there, or moved there mid-call), and
-   * when one settles. A background subagent's row is settled here, as its call's answer only said it was launched.
-   */
   private taskSaid(message: SdkMessage) {
     const task = text(message.task_id);
     const call = text(message.tool_use_id) || this.taskCalls.get(task) || '';
@@ -1123,7 +1007,6 @@ export class ClaudeDriver implements ConversationDriver {
     if (!this.open) this.subagents.delete(call);
   }
 
-  /** The background subagents still running when Claude Code went away: they went with it. */
   private stopBehind() {
     for (const id of this.behind) {
       const subagent = this.subagents.get(id);
@@ -1135,7 +1018,6 @@ export class ClaudeDriver implements ConversationDriver {
     this.taskCalls.clear();
   }
 
-  /** What a subagent does: its latest tool call is its step; its words and the rest stay its own. */
   private subagentSaid(parent: string, message: SdkMessage) {
     const subagent = this.subagents.get(parent);
     if (subagent?.state !== 'running' || message.type !== 'assistant') return;
@@ -1156,9 +1038,7 @@ export class ClaudeDriver implements ConversationDriver {
       const context = contextUsage(this.lastUsage, window);
       if (context) this.on.context?.(context);
     }
-    // Then as Claude Code counts it, against the window it compacts at, so the figure is the one its breakdown gives.
     void this.contextParts('summary');
-    // A subagent the turn left running was cut off with it, but one in the background, which runs on.
     for (const subagent of this.subagents.values()) {
       if (subagent.state === 'running' && !this.behind.has(subagent.id))
         this.subagent({ ...subagent, state: 'stopped', endedAt: new Date(this.now()).toISOString() });
@@ -1173,8 +1053,6 @@ export class ClaudeDriver implements ConversationDriver {
       this.settle(uuid, 'cancelled');
       return;
     }
-    // The turn made way for a waiting message (`sendNow`): it ends as Claude Code cut it, which is no failure, and the
-    // turn goes on under that message.
     if (uuid === yielding) {
       this.settle(uuid, 'end_turn');
       return;
@@ -1203,14 +1081,9 @@ export class ClaudeDriver implements ConversationDriver {
     }
   }
 
-  /**
-   * What one result says was spent: the conversation's own tokens for the turn (`usage`, its subagents' left out, as
-   * Claude Code counts them), the cost as what the running total grew by, and its time.
-   */
   private resultUsage(message: SdkMessage): TurnUsage | null {
     const total = message.total_cost_usd;
     const known = typeof total === 'number' && Number.isFinite(total) && total >= 0;
-    // A total smaller than the last one was started again (a /clear): what this turn cost of it can't be told.
     const cost = known && this.costSoFar !== null && total >= this.costSoFar ? total - this.costSoFar : undefined;
     this.costSoFar = known ? total : null;
     const usage = (message.usage && typeof message.usage === 'object' ? message.usage : {}) as Record<string, unknown>;
@@ -1234,7 +1107,6 @@ export class ClaudeDriver implements ConversationDriver {
     prompt?.resolve(reason);
   }
 
-  /** Every turn waiting fails: the child or Claude Code went away. */
   private fail(error: unknown) {
     for (const prompt of this.pending.values()) prompt.reject(error);
     this.pending.clear();
@@ -1252,7 +1124,6 @@ export class ClaudeDriver implements ConversationDriver {
     this.forgetTools();
   }
 
-  /** The person's words into Claude Code's queue, answered where they are taken up or where the turn ends. */
   private send(words: string, uuid: string = randomUUID()): Promise<{ stopReason: string }> {
     return new Promise((resolve, reject) => {
       this.pending.set(uuid, { resolve: (reason) => resolve({ stopReason: reason }), reject });
@@ -1267,12 +1138,6 @@ export class ClaudeDriver implements ConversationDriver {
     });
   }
 
-  /**
-   * Claude Code's own question to the person (its AskUserQuestion tool): asked as questions, and answered by giving
-   * the tool its input back with the answers in it, each under its question's own words, several choices in one line.
-   * Left for the chat, or skipped, the tool is told so and the turn goes on. False when the tool was given a question
-   * that can't be shown, and is then asked about as any tool.
-   */
   private question(asked: Extract<FromClaude, { type: 'ask' }>): boolean {
     const given = Array.isArray(asked.input.questions) ? (asked.input.questions as Record<string, unknown>[]) : [];
     const questions = given.flatMap((each, index): Question[] => {
@@ -1290,7 +1155,6 @@ export class ClaudeDriver implements ConversationDriver {
             : [],
       );
       if (typeof each?.question !== 'string' || !each.question) return [];
-      // Claude Code always offers "Other": the person's own words are an answer too.
       return [
         {
           id: `q${index}`,
@@ -1331,9 +1195,7 @@ export class ClaudeDriver implements ConversationDriver {
             };
       try {
         this.write({ op: 'answer', id: asked.id, ...said });
-      } catch {
-        /* the child is gone: its turn went with it */
-      }
+      } catch {}
     };
     this.asked.set(asked.id, answer);
     this.on.approval(questionApproval(asked.id, questions), answer);
@@ -1379,9 +1241,7 @@ export class ClaudeDriver implements ConversationDriver {
           ...(option === 'allow_always' ? { always: true } : {}),
           ...(option === null ? { stopped: true } : {}),
         });
-      } catch {
-        /* the child is gone: its turn went with it */
-      }
+      } catch {}
     };
     this.asked.set(asked.id, answer);
     this.on.approval(approval, answer);
@@ -1394,7 +1254,6 @@ export class ClaudeDriver implements ConversationDriver {
     const typed = words.trimStart();
     this.commandTurn = typed.startsWith('/') ? (typed.split(/\s/, 1)[0] ?? '').slice(0, 200) : null;
     if (/^\/clear(\s|$)/.test(words.trim()) && !this.advertised.some((command) => command.name === 'clear')) {
-      // A Claude Code that doesn't list its own /clear: a new session, and the chat starts again.
       const session = randomUUID();
       const answer = await this.openSession(session, false);
       if (answer.type !== 'opened') throw new Error(answer.error);
@@ -1415,14 +1274,11 @@ export class ClaudeDriver implements ConversationDriver {
         const result = await answer;
         this.flush();
         this.flushDetails();
-        // Stop leaves Claude Code's queue unread, so nothing after it is said to have been read.
         dropped = this.cancelled || result.stopReason === 'cancelled';
-        // The message the turn made way for runs next; otherwise the oldest, as Claude Code's queue takes them.
         const now = this.handed.findIndex((each) => each.uuid === this.sendingNow);
         this.sendingNow = null;
         const next = dropped ? undefined : now >= 0 ? this.handed.splice(now, 1)[0] : this.handed.shift();
         if (!next) return { ...result, ...(this.spent ? { usage: this.spent } : {}) };
-        // Taken up here, and the turn goes on under this message.
         if (!next.said) this.take(next);
         answer = next.answer;
       }
@@ -1441,7 +1297,6 @@ export class ClaudeDriver implements ConversationDriver {
 
   async steer(words: string, mark?: string): Promise<'injected' | 'idle' | 'withdrawn'> {
     if (!this.child || !this.current) throw new Error('This agent takes no message during a turn.');
-    // No turn to join, or one Stop is ending: a prompt now would start a turn nobody awaits.
     if (!this.open || this.cancelled) return 'idle';
     return new Promise((taken) => {
       const uuid: string = mark ?? randomUUID();
@@ -1456,7 +1311,6 @@ export class ClaudeDriver implements ConversationDriver {
     });
   }
 
-  /** Claude Code read it here: the person's line follows what came before it. */
   private take(waiting: Handed) {
     waiting.said = true;
     this.commandTurn = null;
@@ -1465,7 +1319,6 @@ export class ClaudeDriver implements ConversationDriver {
     waiting.taken('injected');
   }
 
-  /** A handed message taken back from Claude Code's queue: nothing more waits on it, and it was never read. */
   private dropHanded(waiting: Handed) {
     if (waiting.withdrawn || waiting.said) return;
     waiting.withdrawn = true;
@@ -1475,7 +1328,6 @@ export class ClaudeDriver implements ConversationDriver {
     waiting.taken('withdrawn');
   }
 
-  /** Takes a message handed mid-turn out of Claude Code's queue, if the turn hasn't read it yet. */
   async withdraw(mark: string): Promise<boolean> {
     const waiting = this.handed.find((each) => each.uuid === mark && !each.said);
     if (!waiting || !this.child) return false;
@@ -1489,10 +1341,6 @@ export class ClaudeDriver implements ConversationDriver {
     }
   }
 
-  /**
-   * Claude Code's Send now: the running turn makes way for a message waiting in its queue, which runs at once. The turn
-   * that made way ends without failing (`ended`), and the waiting message is the one taken up next (`prompt`).
-   */
   async sendNow(mark: string): Promise<void> {
     const waiting = this.handed.find((each) => each.uuid === mark && !each.said);
     if (!waiting || !this.child) return;
@@ -1505,11 +1353,6 @@ export class ClaudeDriver implements ConversationDriver {
     }
   }
 
-  /**
-   * Takes the session back to just before the person's message `mark`: its files first, when asked, then the session
-   * reopened at the message before it (a new session when it was the first), with the model, effort, mode and fast mode
-   * it had. Only between turns.
-   */
   async rewind(mark: string, files: boolean): Promise<Rewound> {
     if (!this.child || !this.current) throw new Unavailable();
     if (this.open) throw new Error('A turn is running.');
@@ -1526,7 +1369,6 @@ export class ClaudeDriver implements ConversationDriver {
     this.stopBehind();
     this.subagents.clear();
     await this.applyOpened(opened, false);
-    // What the session ran with before goes on as it was: a reopened session starts from the person's settings.
     if (kept.model && kept.model !== this.modelNow) await this.choose('model', kept.model).catch(() => {});
     if (kept.effort && kept.effort !== this.effortNow) await this.choose('effort', kept.effort).catch(() => {});
     await this.choose('mode', modeId(kept.mode)).catch(() => {});
@@ -1534,7 +1376,6 @@ export class ClaudeDriver implements ConversationDriver {
     return { files: answer.files ?? 'kept', ...(answer.changed !== undefined ? { changed: answer.changed } : {}), at };
   }
 
-  /** A new session holding this one up to `mark` (or just before it), and each of this one's uuids as the fork has it. */
   async fork(mark: string, before: boolean): Promise<Forked> {
     if (!this.child || !this.current) throw new Unavailable();
     const answer = await this.request((rid) => ({ op: 'fork', rid, uuid: mark, before }));
@@ -1542,7 +1383,6 @@ export class ClaudeDriver implements ConversationDriver {
     return { sessionId: answer.session, marks: answer.marks ?? {} };
   }
 
-  /** What the turn ended without reading stays the host's to send; a turn that failed leaves it queued, so it is dropped first. */
   private async leaveUnread(dropped: boolean) {
     const unread = this.handed.splice(0);
     if (!unread.length) return;
@@ -1556,7 +1396,6 @@ export class ClaudeDriver implements ConversationDriver {
     for (const uuid of receipt?.cancelled ?? []) if (uuid !== this.turnOf) this.settle(uuid, 'cancelled');
   }
 
-  /** Stop: the turn running ends cancelled, and every message waiting in Claude Code's queue is dropped with it. */
   async cancel() {
     this.cancelled = true;
     for (const answer of [...this.asked.values()]) answer(null);
@@ -1574,9 +1413,7 @@ export class ClaudeDriver implements ConversationDriver {
     this.child = null;
     try {
       child.stdin.write(`${JSON.stringify({ op: 'close' } satisfies ToClaude)}\n`);
-    } catch {
-      /* gone */
-    }
+    } catch {}
     child.kill('SIGTERM');
     const exited = await Promise.race([
       new Promise((resolve) => child.once('exit', () => resolve(true))),
@@ -1586,20 +1423,12 @@ export class ClaudeDriver implements ConversationDriver {
     this.gone();
   }
 
-  /**
-   * The session's earlier conversation as entries. `replay` (the log has none): the person's words and the replies only.
-   * Otherwise (`history`, the turns typed in Claude Code's own terminal): read as a live turn would be, tools included.
-   */
   private readBack(messages: SdkStoredMessage[], replay: boolean): ConversationEntry[] {
     const entries: ConversationEntry[] = [];
-    /** The lines that are commands as typed (`storedCommand`). */
     const typedLines = new WeakSet<ConversationEntry>();
     const sink = this.sink;
-    // Words read as one keep the mark that still holds for all of them: a person's first line (going back before it
-    // goes back before them all), a reply's last.
     const add = (entry: ConversationEntry) => {
       const last = entries.at(-1);
-      // A command typed is a line of its own, never joined to the words around it.
       if (entry.kind === 'user' && last?.kind === 'user' && !typedLines.has(last) && !typedLines.has(entry))
         last.text += entry.text;
       else if (entry.kind === 'message' && last?.kind === 'message') {
@@ -1613,7 +1442,6 @@ export class ClaudeDriver implements ConversationDriver {
       },
       delta: () => {},
     };
-    /** The command the last stored user line was, until what answers it. */
     let command: string | null = null;
     try {
       for (const stored of messages) {
@@ -1625,8 +1453,6 @@ export class ClaudeDriver implements ConversationDriver {
             : Array.isArray(content)
               ? (content as Block[])
               : [];
-        // A command is stored as tags (`<command-name>`): said again as it was typed, and what it answered where the
-        // session kept that (its output, or a reply no model wrote).
         const said = stored.type === 'user' && blocks.length === 1 ? text(blocks[0]!.text) : '';
         const typed = said ? storedCommand(said) : null;
         if (typed) {
@@ -1680,7 +1506,6 @@ export class ClaudeDriver implements ConversationDriver {
   }
 }
 
-/** How an MCP server is reached and where it is set, as Claude Code says them: a plugin's is said to be a plugin's. */
 function mcpWays(server: { config?: { type?: string }; transport?: string; scope?: string; source?: string }) {
   const word = (value: unknown) => (typeof value === 'string' && value ? value.slice(0, 40) : undefined);
   const type = word(server.config?.type) ?? word(server.transport);

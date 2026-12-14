@@ -1,6 +1,3 @@
-# The startup file this terminal's shell reads in place of the person's own. bash reads a file it is handed only as a
-# shell that isn't a login one, so this reads what a login shell reads, in its order: the system's file, then the
-# first of the person's three. Then it has the shell mark its commands.
 [ -r /etc/profile ] && . /etc/profile
 if [ -r "$HOME/.bash_profile" ]; then
   . "$HOME/.bash_profile"
@@ -10,8 +7,6 @@ elif [ -r "$HOME/.profile" ]; then
   . "$HOME/.profile"
 fi
 
-# The marks (`commands.rs`): before each prompt, how the command before it ended and that a prompt begins; as a
-# command starts to run, its line.
 __murmello_ran=
 __murmello_armed=
 __murmello_last=
@@ -22,7 +17,6 @@ __murmello_prompt() {
   builtin printf '\033]133;A\007'
   return "$code"
 }
-# The last thing before a prompt: the next command to run is the person's.
 __murmello_arm() {
   __murmello_armed=1
 }
@@ -38,14 +32,10 @@ __murmello_started() {
   builtin printf '\033]133;C;cmdline_url=%s\007' "$line"
   __murmello_ran=1
 }
-# Before every command: the first one after a prompt is where the person's line starts to run. An empty line runs
-# nothing, and the next command is then the prompt's own.
 __murmello_debug() {
   [ -n "$__murmello_armed" ] && [ -z "${COMP_LINE-}" ] || return 0
   __murmello_armed=
   [ "$BASH_COMMAND" = __murmello_prompt ] && return 0
-  # The line as the history has it. A line the history didn't take leaves the one before it there: that one only
-  # when it holds the command being run (a line typed again), else the command itself.
   local entry line
   entry=$(HISTTIMEFORMAT='' builtin history 1 2>/dev/null)
   line=$entry
@@ -57,7 +47,6 @@ __murmello_debug() {
   __murmello_started "$line"
 }
 if [ "${#preexec_functions[@]}" -gt 0 ] || [ -n "${bash_preexec_imported-}${__bp_imported-}" ]; then
-  # The person's own files already run functions around each command: these join them.
   __murmello_preexec() { __murmello_started "$1"; }
   precmd_functions=(__murmello_prompt "${precmd_functions[@]}")
   preexec_functions+=(__murmello_preexec)
@@ -67,6 +56,5 @@ elif [ -z "$(builtin trap -p DEBUG)" ]; then
   else
     PROMPT_COMMAND="__murmello_prompt"$'\n'"${PROMPT_COMMAND:+$PROMPT_COMMAND$'\n'}__murmello_arm"
   fi
-  # Given the last word of the command before, the trap leaves `$_` as it found it.
   builtin trap '__murmello_debug "$_"' DEBUG
 fi

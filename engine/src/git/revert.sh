@@ -1,7 +1,3 @@
-# Puts paths back as FROM has them (where the branch left its base, else the last commit): one FROM has checked out
-# from it, one only in the index or a later commit taken out of the index and removed, one git doesn't know removed (a
-# file only, never a folder or a link's target). With MODE patch, the patch on stdin applied in reverse to the files as
-# they are (exit 75 when it no longer applies). Arguments: folder path mode from paths…
 WS=$1 P=$2 MODE=$3 FROM=$4; shift 4
 case "$FROM" in HEAD) ;; *[!0-9a-f]*|'') echo "not a file" >&2; exit 2;; esac
 repository_at

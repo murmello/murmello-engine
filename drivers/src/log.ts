@@ -15,20 +15,11 @@ import {
 import { join } from 'node:path';
 import type { ConversationEntry, ConversationEvent } from './protocol.js';
 
-/**
- * A conversation's event log and state, in the agent's folder:
- * `events.jsonl`, one numbered event per line, appended and synced; and
- * `state.json`, replaced whole. A line cut short by a crash is dropped when
- * the log is opened again, and numbering continues after the last whole one.
- * A damaged line (one that isn't an event) is skipped wherever it is, so one
- * bad line never makes the conversation unreadable.
- */
 export class ConversationLog {
   private readonly events: string;
   private readonly state: string;
   private handle: number;
   private count = 0;
-  /** Each event's number and where its line starts, in order: a read starts where it's asked to. */
   private readonly numbers: number[] = [];
   private readonly offsets: number[] = [];
   private size = 0;
@@ -43,10 +34,6 @@ export class ConversationLog {
     this.repair();
   }
 
-  /**
-   * Drops a partial last line and counts the whole ones. Offsets are counted in the file's own
-   * bytes: a damaged line need not be valid UTF-8, and decoding it would move every later offset.
-   */
   private repair() {
     const bytes = readFileSync(this.events);
     if (!bytes.length) return;
@@ -72,36 +59,27 @@ export class ConversationLog {
     return this.count;
   }
 
-  /** Logs an entry as the next event, timed now, or at `time` (an event copied from another log keeps its time). */
   append(entry: ConversationEntry, time?: string): ConversationEvent {
     const event = { n: this.count + 1, at: time ?? new Date().toISOString(), ...entry } as ConversationEvent;
     let line = Buffer.from(`${JSON.stringify(event)}\n`);
     let at = fstatSync(this.handle).size;
     if (at !== this.size) {
-      // What an earlier failed write left behind (its take-back failed too): taken back now, or,
-      // when that fails again, ended with a newline of its own, so this line is never glued onto
-      // it and a restart still reads this event, whose number clients already have.
       try {
         if (at > this.size) {
           ftruncateSync(this.handle, this.size);
           at = this.size;
         }
-      } catch {
-        /* ended below */
-      }
+      } catch {}
       if (at !== this.size) line = Buffer.concat([Buffer.from('\n'), line]);
     }
     try {
-      // Whole or not at all: a short write (a full disk) is taken back, so the next line never lands on half of this one.
       for (let written = 0; written < line.length; )
         written += writeSync(this.handle, line, written, line.length - written, at + written);
       fsyncSync(this.handle);
     } catch (error) {
       try {
         ftruncateSync(this.handle, at);
-      } catch {
-        /* what's left is a damaged line, skipped when read and ended by the next append */
-      }
+      } catch {}
       throw error;
     }
     const start = line[0] === 0x0a ? at + 1 : at;
@@ -112,9 +90,7 @@ export class ConversationLog {
     return event;
   }
 
-  /** The events numbered after `n`, oldest first, at most `limit`. */
   since(n: number, limit = 2000): ConversationEvent[] {
-    // The first event numbered after n.
     let low = 0,
       high = this.numbers.length;
     while (low < high) {
@@ -144,7 +120,6 @@ export class ConversationLog {
     }
   }
 
-  /** Written to a temporary file, synced, then renamed over the old one. */
   writeState(state: unknown) {
     const temporary = `${this.state}.tmp`;
     const handle = openSync(temporary, 'w', 0o600);
@@ -163,7 +138,6 @@ export class ConversationLog {
   }
 }
 
-/** An event's line, or null for one that isn't. */
 function parsed(line: string): ConversationEvent | null {
   try {
     const event = JSON.parse(line) as ConversationEvent;

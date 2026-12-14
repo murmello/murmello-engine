@@ -1,5 +1,3 @@
-//! Boards: made, named, ordered and deleted; their canvas, lines and lead saved at the version they were read at.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -16,7 +14,6 @@ use crate::ids;
 use crate::model::{Board, BoardEdge};
 
 const BOARD_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "board_not_found");
-/// The most a canvas holds, in cards and in bytes of JSON; the most lines a board has.
 const MOST_CARDS: usize = 200;
 const MOST_LAYOUT_BYTES: usize = 64 * 1024;
 const MOST_EDGES: usize = 400;
@@ -48,7 +45,6 @@ fn save(engine: &Engine, board: &mut Board) {
     engine.events.board(board);
 }
 
-/// A board's name: trimmed, 1 to 60 characters, no NUL.
 fn board_name(name: &str) -> Result<String, Refusal> {
     let trimmed = name.trim();
     let length = trimmed.chars().count();
@@ -144,7 +140,6 @@ struct LayoutRequest {
     layout_version: u32,
 }
 
-/// A canvas as the contract's `BoardLayout` says: `v: 1`, at most 200 cards each with its frame, at most 64 KB.
 fn layout_valid(layout: &Value) -> bool {
     let Some(cards) = layout.get("cards").and_then(Value::as_array) else {
         return false;

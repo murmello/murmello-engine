@@ -1,23 +1,14 @@
 import type { Approval, ConversationEntry } from './protocol.js';
 
-/** Shorter values would match ordinary words, and no real key is this short. */
 const shortest = 8;
 
-/**
- * Strings shaped like credentials, whatever their value, for logs no person reads in the product (the
- * runtime's error output in the driver's log): a login the runtime refreshed itself is in no list of values. Each
- * is written `‹token›`; a field or variable keeps its name, a bearer its scheme.
- */
 const tokenShapes: [RegExp, string][] = [
-  // JSON fields that hold a credential: Claude Code's login file, OAuth answers, API keys.
   [
     /("(?:access_?token|refresh_?token|id_?token|accessToken|refreshToken|idToken|api_?key|apiKey|client_?secret|clientSecret|password|secret|token|[A-Z][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD))"\s*:\s*")[^"]+(")/g,
     '$1‹token›$2',
   ],
-  // A variable that holds one: NAME=value.
   [/\b([A-Z][A-Z0-9_]*(?:TOKEN|KEY|SECRET|PASSWORD))=(?:"[^"]*"|'[^']*'|\S+)/g, '$1=‹token›'],
   [/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]{16,}/gi, '$1 ‹token›'],
-  // Providers' own shapes: Anthropic, OpenAI and Stripe-like keys, GitHub, Slack, AWS, Google, a JWT, a device token.
   [/\bsk-[A-Za-z0-9_-]{16,}/g, '‹token›'],
   [/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/g, '‹token›'],
   [/\bxox[abposr]-[A-Za-z0-9-]{10,}/g, '‹token›'],
@@ -27,35 +18,26 @@ const tokenShapes: [RegExp, string][] = [
   [/\bmdt_[0-9a-f]{12}_[A-Za-z0-9_-]{20,}/g, '‹token›'],
 ];
 
-/** `text` with every credential-shaped string written `‹token›` (`tokenShapes`). */
 export function tokenLike(text: string): string {
   let out = text;
   for (const [shape, by] of tokenShapes) out = out.replace(shape, by);
   return out;
 }
 
-/**
- * Keeps secret values out of the conversation log, which a tool's output can carry (`env`, `printenv`, `cat .env`,
- * `gh auth token`): every exact occurrence of a value of at least eight characters is written as `‹NAME›`. The values
- * are the ones the host was given and the secrets the person typed in answer to a question. Never written anywhere.
- */
 export class KeyRedactor {
   private pairs: [string, string][] = [];
-  /** Values added while running (a secret the person typed); kept after newer ones arrive, as old copies may still be printed. */
   private added: [string, string][] = [];
   constructor(private readonly given: Readonly<Record<string, string>>) {
     this.refresh();
   }
 
   private refresh() {
-    // The given ones first; each value once, the longest first, so one key inside another is never half replaced.
     const byValue = new Map<string, string>();
     for (const [name, value] of [...Object.entries(this.given), ...this.added])
       if (value.length >= shortest && !byValue.has(value)) byValue.set(value, name);
     this.pairs = [...byValue].sort(([a], [b]) => b.length - a.length);
   }
 
-  /** More values to keep out of the log, by name. */
   add(values: Readonly<Record<string, string>>) {
     this.added.push(...Object.entries(values));
     this.refresh();
@@ -67,13 +49,6 @@ export class KeyRedactor {
     return out;
   }
 
-  /**
-   * Where `text` (a line not ended yet) may be cut at or before `at` so that no key value, and no run of token
-   * characters, is split across the cut: a value cut in two would escape `text`, which only replaces whole
-   * ones, and a token cut in two would escape `tokenLike`. The cut leaves the last (longest key − 1) characters for the
-   * next piece, where a key still arriving may end, then moves back before any key value or token run it would split.
-   * Zero when the whole of `text` is one run (the caller then cuts it whole).
-   */
   safeCut(text: string, at: number): number {
     const longest = this.pairs.reduce((most, [value]) => Math.max(most, value.length), 0);
     let cut = Math.max(0, Math.min(at, text.length - Math.max(longest - 1, 0)));
@@ -100,7 +75,6 @@ export class KeyRedactor {
     return text === undefined ? undefined : this.text(text);
   }
 
-  /** A JSON value with every string in it redacted, the keys of its objects included, at any depth. */
   private json(value: unknown): unknown {
     if (typeof value === 'string') return this.text(value);
     if (Array.isArray(value)) return value.map((each) => this.json(each));
@@ -132,10 +106,6 @@ export class KeyRedactor {
     };
   }
 
-  /**
-   * The entry with its words redacted: the text, titles, summaries and details, and a tool call's name, command, paths
-   * and every string of its input.
-   */
   entry(entry: ConversationEntry): ConversationEntry {
     switch (entry.kind) {
       case 'user':

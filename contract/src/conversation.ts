@@ -1,41 +1,10 @@
 import { z } from 'zod';
 import type { SchemaRegistry } from './route.ts';
 
-/**
- * The conversation: what an app and the engine say to each other about one agent's chat. One WebSocket per agent at
- * `GET /v1/agents/{id}/conversation`, one JSON object per text frame each way.
- *
- * How it goes:
- * - The app says `hello` first, with the number of the last event it has (`since`, 0 for none). The engine answers
- *   with the conversation's `state`, every event after `since`, then `progress` (what is streaming now), and from then
- *   on says what happens as it happens.
- * - Looking never wakes an agent. A hello to an agent that is asleep is answered with nothing, and the link stays open
- *   and quiet. The first prompt or answer wakes it, and the conversation then starts from the hello's `since` as above.
- * - `event`s are the conversation's log: numbered from 1, in order, each sent once to a connection. A `message` or
- *   `thought` entry lands whole and is what counts; the `delta`s before it are the same words as they stream, never
- *   logged, and `progress` is what has streamed of the turn so far.
- * - A `tool` entry is followed by `tool.update`s with its id, each changing only the fields it has. A `subagent` entry
- *   is said again with its id each time it changes: the latest is what it is now.
- * - What the app can't do now is answered `refused`, with a code (and, for `agent_unavailable`, why).
- * - A message sent mid-turn (`steer`) waits in the runtime's own queue until the turn reads it at its next step: the
- *   state lists it (`queued`) until then, and the app can take it back (`unqueue`) or have the turn make way for it
- *   (`send-now`).
- * - `rewind` takes the conversation back to just before one of the person's messages, its files too when asked. The log
- *   is append-only: a `rewound` entry says which events before it are no longer part of the conversation, and an app
- *   drops what it drew of them.
- * - Messages also come without a connection (`sendMessage`, and `sendAsAgent` from another agent on a board). One that
- *   can't be taken now waits in the conversation (`state.held`) until no turn runs and nothing waits on the person, and
- *   then goes as a turn; it becomes a `user` event like any message, with `from` when another agent sent it.
- *
- * Compatibility within protocol 1: an app ignores fields it doesn't know and skips entry kinds it doesn't know. A new
- * entry kind is sent only to apps whose hello names its feature (`conversationFeatures`).
- */
 export const protocolVersion = 1;
 
-/** Why the agent starts again in place while an app is there (`starting`). */
 export const startingReasons = ['update', 'sign-in'] as const;
 
-/** What an app names in its hello's `features`, to be sent what protocol 1's first apps don't read. */
 export const conversationFeatures = {
   subagent: 'Sent `subagent` entries: each subagent the runtime starts, said again by its id as it changes.',
   starting:
@@ -43,10 +12,8 @@ export const conversationFeatures = {
 } as const;
 export type ConversationFeature = keyof typeof conversationFeatures;
 
-/** The entry kinds sent only to an app whose hello names their feature, by kind. */
 export const gatedKinds: Readonly<Record<string, ConversationFeature>> = { subagent: 'subagent' };
 
-/** The conversation's schemas, by the name each has in the document. */
 export const conversationSchemas: SchemaRegistry = z.registry();
 const named = <T extends z.ZodType>(schema: T, id: string, description: string, examples?: unknown[]): T => {
   conversationSchemas.add(schema, { id, description, ...(examples ? { examples } : {}) });
@@ -55,7 +22,6 @@ const named = <T extends z.ZodType>(schema: T, id: string, description: string, 
 
 const timestamp = z.string().max(40).describe('An ISO 8601 time, in UTC');
 const text = z.string();
-/** The runtime's own id for a point of its session (Claude Code's message uuid). */
 const mark = z
   .string()
   .max(64)
@@ -65,14 +31,6 @@ const mark = z
   );
 const agentId = z.string().regex(/^agt-[0-9a-f]{12}$/);
 
-/**
- * Who a turn delivered from another agent on a board is from: the agent, its name and its handle on the board.
- *
- * An agent's handle is made from its name: lowercased, each run of characters other than a-z and 0-9 written as one
- * `-`, a `-` at either end left out, and cut to 48 characters (`agent` when nothing is left). Agents on the same board
- * whose names make the same handle are told apart by `-2`, `-3` … in the order they were made, the first keeping it as
- * it is. It is the board's: an agent's handle can change as agents join or leave the board, or are renamed.
- */
 export const promptSender = named(
   z.object({
     agent: agentId,
@@ -157,7 +115,6 @@ export const question = named(
   'Something the agent asks the person: answered with the labels of its choices, or the person’s own words.',
 );
 
-/** The answers to an approval's questions: each question's, by its id. */
 export const questionAnswers = named(
   z.record(z.string().min(1).max(200), z.array(z.string().min(1).max(4000)).min(1).max(20)),
   'QuestionAnswers',
@@ -165,7 +122,6 @@ export const questionAnswers = named(
 );
 export type QuestionAnswers = z.infer<typeof questionAnswers>;
 
-/** The option of a question's approval that leaves the answer to the person's next message. */
 export const answerInChat = 'in-chat';
 
 export const approval = named(
@@ -198,18 +154,7 @@ export const planEntry = named(
   'One step of the agent’s plan.',
 );
 
-/**
- * Failures the conversation says with a notice code of their own in place of `agent_failed`.
- * `runtime_not_signed_in`: the runtime refused because it has no usable sign-in; its notice also names the `runtime`.
- *
- * A restart during a turn is said by two codes. `turn_interrupted`: the turn can't go on now (a `turn` entry then
- * ends it, `interrupted`). `turn_resumed`: it goes on.
- */
 export const conversationFailures = ['runtime_not_signed_in', 'agent_unhealthy'] as const;
-/**
- * `messages_dropped`: Stop dropped the messages that were waiting for the conversation to be idle (`state.held`).
- * `compacted`: the runtime summed up the conversation so far to free its context (asked, or on its own).
- */
 export const noticeCodes = [
   'agent_stopped',
   'resume_refused',
@@ -458,10 +403,6 @@ export const conversationEvent = named(
   'A logged entry: its number and time, with the entry’s fields.',
 );
 
-/**
- * An app's own id for a message it sends, so it can send the message again after a connection it lost without the
- * message being taken twice. Only to an agent whose state `accepts` `prompt.id`.
- */
 export const messageId = z
   .string()
   .regex(/^[A-Za-z0-9_-]{1,64}$/)
@@ -579,7 +520,6 @@ export const refusedCodes = [
   'task_failed',
 ] as const;
 
-/** The panels an app can ask for (`panel`): what the runtime's own dialogs of those names show. */
 export const panelNames = [
   'usage',
   'status',
@@ -621,7 +561,6 @@ export const backgroundTask = named(
   'BackgroundTask',
   'Something the runtime runs in the background of the session: a shell command, a subagent.',
 );
-/** The actions on an MCP server an app can ask for (`mcp.act`). */
 export const mcpActs = ['reconnect', 'enable', 'disable'] as const;
 
 const later = z.boolean().optional().describe('Kept, and the runtime takes it as it next starts, not now');
@@ -736,7 +675,6 @@ const serverMessages = [
   ),
 ] as const;
 
-/** What the engine says to an app. */
 export const serverMessage = named(
   z.discriminatedUnion('type', serverMessages),
   'ServerMessage',
@@ -892,7 +830,6 @@ export const appRewind = named(
   'Takes the conversation back to just before one of the person’s messages: a `rewound` event says so. Refused `turn_running` while a turn runs or an approval waits, and `rewind_unavailable` when the event is not a `user` event with a `mark` still part of the conversation, or the runtime can’t go back there. Only to an agent whose state `accepts` `rewind`.',
 );
 
-/** What an app says to the engine. The engine refuses (`invalid_message`) a message or field it doesn't know. */
 export const appMessage = named(
   z.discriminatedUnion('type', [
     appHello,

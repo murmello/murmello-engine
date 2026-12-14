@@ -1,11 +1,3 @@
-//! An agent's conversation forked into a new agent (`POST /v1/agents/{id}/fork`), up to one of its events.
-//!
-//! The engine makes the new agent's own folder, empty, and asks the source's conversation host, on a connection of the
-//! engine's own (`caller`, then `fork`), to copy the conversation up to that event into the folder its host will keep
-//! its conversation in: its log, its state, and a session of the coding agent's own that holds the same history. Only once the host says `forked` is the new agent's
-//! record made, copied from the source; any failure removes the folder and leaves no record. The new agent starts as
-//! one just made does: its host is started when its conversation is first opened, and finds the copy in its folder.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,9 +18,7 @@ use crate::ids;
 use crate::model::{AgentRecord, AgentState};
 use crate::tokens::Caller;
 
-/// How long the host is waited for to say the copy is made: it may start the coding agent to make the session.
 const FORKED_WITHIN: Duration = Duration::from_secs(60);
-/// What a default name ends with: the source's name, then this.
 const FORK_SUFFIX: &str = " fork";
 
 const AGENT_ENDED: Refusal = Refusal(StatusCode::CONFLICT, "agent_ended");
@@ -43,21 +33,15 @@ pub fn routes() -> Router<Arc<Engine>> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ForkRequest {
-    /// The event the fork goes up to: a reply of the agent's, kept; or a message of the person's, left out and
-    /// given back as the new agent's draft.
     event: u64,
     name: Option<String>,
 }
 
-/// What the host said of the copy: its last event, and the person's message to put back in the new agent's reply box,
-/// when the fork went up to one.
 struct Forked {
     last: u64,
     draft: Option<String>,
 }
 
-/// A folder made for the new agent, removed again when it is dropped before it is kept: a refusal, or a caller that
-/// went away while the host was copying, leaves nothing behind.
 struct Made {
     path: PathBuf,
     kept: bool,
@@ -71,7 +55,6 @@ impl Drop for Made {
     }
 }
 
-/// The source's name followed by ` fork`, the name cut so the whole stays within `MOST_NAME` characters.
 fn fork_name(source: &str) -> String {
     let room = MOST_NAME - FORK_SUFFIX.chars().count();
     let cut: String = source.chars().take(room).collect();
@@ -89,14 +72,12 @@ async fn fork(
     }
     let name = request.name.as_deref().map(given_name).transpose()?;
     let source = agent_of(&engine, &id)?;
-    // A program in a terminal has no conversation to fork.
     if source.command.is_some() {
         return Err(AGENT_UNAVAILABLE);
     }
     if source.state == AgentState::Ended {
         return Err(AGENT_ENDED);
     }
-    // The Workspace agent's conversation is the one side chat: a copy of it would be a second.
     if source.profile.as_deref() == Some(crate::profiles::WORKSPACE) {
         return Err(FORK_UNAVAILABLE);
     }
@@ -110,7 +91,6 @@ async fn fork(
         super::conversation::started(&engine, &source.id);
     }
     drivers::follow(engine.clone(), source.id.clone());
-    // A host keeps its conversation in a folder of its own inside the agent's, which the source's host makes.
     let forked = ask(&source.id, &caller, request.event, &made.path.join("conversation")).await?;
     made.kept = true;
 
@@ -125,8 +105,6 @@ async fn fork(
         created_at: now.clone(),
         updated_at: now,
         reason: None,
-        // The coding agent's session lives with the folder it was started in, so the fork is started in the same one,
-        // as it is: a worktree of the source's is worked in, not made again.
         folder: drivers::launch_folder(&source).to_string_lossy().into_owned(),
         worktree: None,
         directory: None,
@@ -137,14 +115,12 @@ async fn fork(
         notices: Vec::new(),
         sandbox: source.sandbox,
         command: None,
-        // Its session is copied where the source keeps its own: in the same settings folder.
         profile: source.profile.clone(),
         ended_at: None,
         unlanded: None,
     };
     save(&engine, &mut agent);
     engine.store.put_agent_start(&agent.id, &engine.store.agent_start(&source.id).unwrap_or_default());
-    // The copy's events are its history, not news: the engine's follower takes it up from its last one.
     engine.store.put_agent_seen(&agent.id, forked.last);
     let mut answer = json!({ "agent": agent });
     if let Some(draft) = forked.draft {
@@ -153,21 +129,16 @@ async fn fork(
     ok(StatusCode::CREATED, answer)
 }
 
-/// The new agent's own folder, made empty and the person's alone, as its driver's configuration will be kept there.
 fn make_folder(folder: &Path) -> Result<Made, Refusal> {
     use std::os::unix::fs::DirBuilderExt as _;
     if let Some(parent) = folder.parent() {
         std::fs::create_dir_all(parent).map_err(|_| INTERNAL_ERROR)?;
     }
-    // The host is told an absolute path: it runs in another folder than the engine.
     let path = std::path::absolute(folder).map_err(|_| INTERNAL_ERROR)?;
     std::fs::DirBuilder::new().mode(0o700).create(&path).map_err(|_| INTERNAL_ERROR)?;
     Ok(Made { path, kept: false })
 }
 
-/// The source's host asked to copy its conversation up to `event` into `directory`: what it said of the copy, or the
-/// refusal to answer with. Its own `fork_unavailable` is said as is; any other refusal, or no answer in time, is
-/// `agent_unavailable`.
 async fn ask(agent: &str, caller: &Caller, event: u64, directory: &Path) -> Result<Forked, Refusal> {
     let named = json!({ "type": "caller", "name": caller.name });
     let fork = json!({ "type": "fork", "event": event, "directory": directory });

@@ -1,9 +1,3 @@
-//! `murmello-engine`, installed as `murmello`: the engine's one program.
-//!
-//! `murmello engine <command>` runs and operates the engine (`command::engine`). `murmello-engine hold <dir> <socket>`
-//! is a terminal's holder (`terminals`), started by the engine. Anything else is the command line's (`cli/`), which
-//! this program hands over to (`command::command_line`).
-
 use std::ffi::OsString;
 use std::process::ExitCode;
 

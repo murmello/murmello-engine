@@ -22,16 +22,6 @@ import {
   type ToClaude,
 } from './wire.js';
 
-/**
- * Claude Code through Anthropic's Agent SDK, with nothing in between: this child runs the SDK's `query()` as the runtime's
- * person, and speaks claude-wire.ts on its stdin and stdout with the Claude driver
- * (claude-driver.ts), which turns the SDK's own messages into the conversation. One `query()` drives
- * the unmodified Claude Code of the copy in use (`CLAUDE_CODE_EXECUTABLE`), with the SDK made for it (`copy.ts`), signed
- * in as its environment says (never read here), with Claude Code's own system prompt and every settings file it reads
- * in a terminal.
- */
-
-/** A queue `query()` reads the person's messages from, for as long as the session lasts. */
 class Input implements AsyncIterable<SdkUserMessage> {
   private waiting: SdkUserMessage[] = [];
   private wake: (() => void) | null = null;
@@ -56,22 +46,11 @@ class Input implements AsyncIterable<SdkUserMessage> {
   }
 }
 
-/** Set for a sandboxed agent's child: the full paths kept out of its reach, as JSON. */
 export const sandboxVariable = 'MURMELLO_SANDBOX_HIDDEN';
-/** Set where the copy in use isn't the one the drivers were built with: its SDK's entry file. */
 export const libraryVariable = 'MURMELLO_CLAUDE_LIBRARY';
-/**
- * Set for a session that reads none of the person's settings files (their rules, hooks and servers): the check of a
- * copy, which must come out the same on every computer. Their sign-in isn't a setting, and still applies.
- */
 export const plainVariable = 'MURMELLO_CLAUDE_PLAIN';
-/** Set for the Workspace agent's child: its session has the tools that reach the other agents. */
 export const workspaceVariable = 'MURMELLO_WORKSPACE_AGENT';
 
-/**
- * The repository's own folder (its objects and branches) when it lies outside `cwd`, as it does for a worktree: git
- * writes there on every commit. None for a folder that holds its repository, or isn't in one.
- */
 async function gitFolder(cwd: string): Promise<string | null> {
   try {
     const { stdout } = await promisify(execFile)(
@@ -86,13 +65,6 @@ async function gitFolder(cwd: string): Promise<string | null> {
   }
 }
 
-/**
- * What confines a sandboxed agent's session, in Claude Code's own terms. Its shell commands run in Claude Code's
- * sandbox with no way to ask out of it: they write only in the folder (and a worktree's repository, but not its hooks
- * or configuration, which the person's own git would run), and reach the hosts the person's settings allow. Neither
- * they nor the file tools reach `hidden`. These are given as the starting program's settings, which a repository's
- * own settings files can't loosen; a computer where the sandbox can't start doesn't open the session.
- */
 async function confinement(cwd: string, hidden: string[]): Promise<Record<string, unknown>> {
   const git = await gitFolder(cwd);
   return {
@@ -106,14 +78,11 @@ async function confinement(cwd: string, hidden: string[]): Promise<Record<string
         ...(git ? { allowWrite: [git] } : {}),
       },
     },
-    // A rule's path from the root of the disk is written with two slashes.
     settings: { permissions: { deny: hidden.flatMap((path) => [`Read(/${path}/**)`, `Edit(/${path}/**)`]) } },
   };
 }
 
-/** How long a message waits for the session to have its tool servers, when they are being set. */
 const SERVERS_WITHIN = 4_000;
-/** `work` done, or `ms` gone by, whichever comes first. */
 const within = (work: Promise<void>, ms: number) =>
   new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -123,13 +92,10 @@ const within = (work: Promise<void>, ms: number) =>
     });
   });
 
-/** How long after a message the session's title is looked for: Claude Code writes one a moment after the first. */
 const TITLE_LOOKS = [2_000, 6_000, 15_000, 40_000];
-/** The most of a title that is said, and the most of a first message that stands in for one. */
 const MOST_TITLE = 200;
 const MOST_FIRST_WORDS = 60;
 
-/** A message's first line as a title, cut at a word where it is long. */
 function firstWords(prompt: string): string {
   const line = prompt.trim().split('\n')[0]?.trim() ?? '';
   if (line.length <= MOST_FIRST_WORDS) return line;
@@ -146,11 +112,9 @@ type Answer = {
   message?: string;
 };
 
-/** One child: at most one session, its `query()` and what it asks the driver. */
 export class ClaudeChild {
   private input = new Input();
   private query: SdkQuery | null = null;
-  /** The query whose session opened: only its end is said (`ended`); one that never opened is answered `failed`. */
   private ready: SdkQuery | null = null;
   private session = '';
   private cwd = '';
@@ -159,36 +123,20 @@ export class ClaudeChild {
   constructor(
     private readonly sdk: ClaudeSdk,
     private readonly environment: Record<string, string>,
-    /** What every session is opened with beyond its own: the tools Murmello gives the coding agent. */
     private readonly extra: Record<string, unknown>,
     private readonly send: (message: FromClaude) => void,
     private readonly more: {
-      /** For a sandboxed agent, the full paths kept out of its reach. */
       hidden?: string[];
-      /** The settings files a session reads: every one Claude Code reads in a terminal, when not said. */
       settingSources?: string[];
-      /**
-       * Told where a session is as it opens (`at`) and where it was started (`from`): a session that had moved into a
-       * worktree puts itself back in it, and one whose worktree is gone is in its folder again.
-       */
       placed?: (at: string, from: string) => void;
-      /** The tool servers the engine gives the agent now (`tool-servers.ts`); null when it says none yet. */
       servers?: () => Promise<GivenServer[] | null>;
-      /** Says the session's title to the engine: answered with the person's own name for the agent, when it has one. */
       titled?: (title: string) => Promise<string | null>;
     } = {},
   ) {}
 
-  /** The title last said to the engine, and the looks for one still to come. */
   private titleSaid = '';
   private titleLooks: ReturnType<typeof setTimeout>[] = [];
 
-  /**
-   * Says the session's title to the engine, which names the agent by it until the person does: the one Claude Code
-   * wrote for it, else its first message's first line. The person's own name for the agent goes the other way, into
-   * the session, so Claude Code's own list of sessions shows it. `anew`: said even when it is the one said last, which
-   * is how a name the person gave since is heard. Answers whether the session has a title written for it.
-   */
   private async sayTitle(anew: boolean): Promise<boolean> {
     const { session, cwd } = this;
     const say = this.more.titled;
@@ -207,7 +155,6 @@ export class ClaudeChild {
     return Boolean(written);
   }
 
-  /** Looks for the session's title a few times after a message, until Claude Code has written one. */
   private lookForTitle() {
     for (const look of this.titleLooks) clearTimeout(look);
     const session = this.session;
@@ -222,22 +169,11 @@ export class ClaudeChild {
     );
   }
 
-  /** The servers the open session was last given, as the engine said them, and their names: what the next asking is
-   *  compared with. */
   private given = '[]';
   private givenNames = new Set<string>();
-  /** The giving under way, and the session it is for: every message that arrives meanwhile waits on the same one. */
   private giving: { query: SdkQuery; done: Promise<void> } | null = null;
-  /** What is asked of Claude Code's queue is done one at a time, in the order asked (`inOrder`). */
   private line: Promise<void> = Promise.resolve();
 
-  /**
-   * Gives the session the tool servers the engine holds for the agent, the person's issue trackers, beside Murmello's
-   * own. Asked as the session opens and before each message, so a tracker connected mid-conversation is there at the
-   * next message, and one disconnected is gone. They reach Claude Code over its control channel, never on its command
-   * line, where any program on the computer could read the keys. A name the session already has from the person's own
-   * settings is left to them. Nothing is changed while the engine says it has been handed none.
-   */
   private takeServers(query: SdkQuery): Promise<void> {
     if (this.giving?.query === query) return this.giving.done;
     const done = this.giveServers(query)
@@ -256,7 +192,6 @@ export class ClaudeChild {
   private async giveServers(query: SdkQuery): Promise<void> {
     const ask = this.more.servers;
     if (!ask || typeof query.setMcpServers !== 'function') return;
-    // Only a session that opened takes them; one that didn't is answered `failed` where it was opened.
     const opened = await query.initializationResult().then(
       () => true,
       () => false,
@@ -270,7 +205,6 @@ export class ClaudeChild {
       has.flatMap((server) => (server.name && !this.givenNames.has(server.name) ? [server.name] : [])),
     );
     const ours = servers.filter((server) => !theirs.has(server.name));
-    // Murmello's own server is said again each time: setting the servers replaces every one set from here before.
     const set = (await query.setMcpServers({
       ...((this.extra.mcpServers as Record<string, unknown> | undefined) ?? {}),
       ...Object.fromEntries(
@@ -284,10 +218,6 @@ export class ClaudeChild {
     if (failed.length) process.stderr.write(`claude-child: the tool servers: not reached: ${failed.join(', ')}\n`);
   }
 
-  /**
-   * Does `work` after everything asked of the queue before it. A message may wait a moment for the session's servers
-   * (`takeServers`); a stop, a withdrawal or a Send now asked after it must still find it in the queue.
-   */
   private inOrder(work: () => Promise<void>): Promise<void> {
     const done = this.line.then(work);
     this.line = done.catch(() => undefined);
@@ -299,10 +229,8 @@ export class ClaudeChild {
       case 'open':
         return this.open(request.session, request.cwd, request.resume, request.at);
       case 'prompt': {
-        // The session's input as it is now: a message is for the session it was written to.
         const { input, query } = this;
         return this.inOrder(async () => {
-          // It waits a moment for servers being set, and no longer: one slow to connect comes in when it does.
           if (query) await within(this.takeServers(query), SERVERS_WITHIN);
           input.push({
             type: 'user',
@@ -367,7 +295,6 @@ export class ClaudeChild {
         return;
       }
       case 'mcp':
-        // `getMcpStatus` says how each server is reached as well; the declared `mcpServerStatus` where it is missing.
         return this.answer(request.rid, async (query) => {
           if (typeof query.getMcpStatus === 'function') {
             const said = await query.getMcpStatus();
@@ -390,7 +317,6 @@ export class ClaudeChild {
       case 'panel':
         return this.answer(request.rid, async (query) => ({ panel: await this.panel(query, request.name) }));
       case 'aside':
-        // Claude Code answers from the session it holds, so it is given the question alone: no history of ours.
         return this.answer(request.rid, async (query) => {
           if (typeof query.askSideQuestion !== 'function') throw new Error('not available');
           const said = await query.askSideQuestion(request.text);
@@ -427,8 +353,6 @@ export class ClaudeChild {
         return this.inOrder(async () => {
           const query = this.query;
           try {
-            // Claude Code's own Send now; where it has none, an interrupt that leaves the queue as it is, whose first
-            // message then runs.
             if (typeof query?.sendQueuedNow === 'function') await query.sendQueuedNow(request.uuid);
             else await query?.interrupt();
             this.send({ type: 'done', rid: request.rid });
@@ -450,7 +374,6 @@ export class ClaudeChild {
     }
   }
 
-  /** A request answered with what `work` finds of the open session, or the error that stopped it. */
   private async answer(
     rid: number,
     work: (query: SdkQuery) => Promise<Omit<Extract<FromClaude, { type: 'done' }>, 'type' | 'rid'>>,
@@ -463,11 +386,6 @@ export class ClaudeChild {
     }
   }
 
-  /**
-   * What one of Claude Code's dialogs shows, as its own call answers it: each is looked for first, since several are
-   * not declared by the SDK and a release may lack one. Plugins are listed by reloading them, held where that would
-   * cost the session its prompt cache, and refused while a turn is busy.
-   */
   private async panel(query: SdkQuery, name: string): Promise<unknown> {
     const missing = () => {
       throw new Error('not available');
@@ -502,17 +420,11 @@ export class ClaudeChild {
     }
   }
 
-  /** The session's messages as stored, in order: what a rewind and a fork find their points in. */
   private async stored(session: string) {
     if (!this.sdk.getSessionMessages) throw new Error('This Claude Code can’t read its sessions.');
     return this.sdk.getSessionMessages(session, { dir: this.cwd });
   }
 
-  /**
-   * Where the session reopens to leave out the user message `uuid` and what followed: the message stored just before
-   * it (null for the first). With `files`, the files first go back to what they were when it was sent, as far as Claude
-   * Code's checkpoints know them: how many it changes is what a dry run counts, since the rewind itself doesn't say.
-   */
   private async rewind(rid: number, uuid: string, files: boolean) {
     try {
       const messages = await this.stored(this.session);
@@ -542,11 +454,6 @@ export class ClaudeChild {
     }
   }
 
-  /**
-   * A copy of the session up to `uuid`, or up to the message before it (`before`), as a session of its own. Claude Code
-   * gives every message of a fork a new uuid; read in order, the fork's messages are the source's up to the cut, one for
-   * one, which is how each source uuid is matched to its new one (none are, should the two not line up).
-   */
   private async fork(rid: number, uuid: string, before: boolean) {
     try {
       if (!this.sdk.forkSession) throw new Error('This Claude Code can’t fork a session.');
@@ -589,20 +496,13 @@ export class ClaudeChild {
       prompt: this.input,
       options: {
         cwd,
-        // Its task list on (TaskCreate, TaskUpdate…), which a session the SDK starts leaves off: the app draws it as
-        // the agent's plan. The person's own setting wins where they made one.
         env: { CLAUDE_CODE_ENABLE_TODO_TOOLS: '1', ...this.environment },
         ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
-        // Reopened up to `at` where a rewind left it: what came after is left out of the conversation from here on.
         ...(resume ? { resume: session, ...(at ? { resumeSessionAt: at } : {}) } : { sessionId: session }),
-        // Each edit is kept so the files can go back to what they were at any of the person's messages (`rewind`).
         enableFileCheckpointing: true,
-        // Claude Code as it is in a terminal: its own system prompt and every settings file (the managed ones always win).
         systemPrompt: { type: 'preset', preset: 'claude_code' },
         settingSources: this.more.settingSources ?? ['user', 'project', 'local'],
         includePartialMessages: true,
-        // Lets the person pick Bypass permissions in the conversation (the mode is set apart, and starts as asked): Claude
-        // Code takes that mode only in a session opened with this.
         allowDangerouslySkipPermissions: true,
         canUseTool: (
           name: string,
@@ -615,7 +515,6 @@ export class ClaudeChild {
       },
     });
     this.query = query;
-    // A new session has none of the servers given to the one before it.
     this.given = '[]';
     this.givenNames = new Set();
     void this.read(query);
@@ -623,7 +522,6 @@ export class ClaudeChild {
     try {
       const ready = await query.initializationResult();
       this.ready = query;
-      // What it starts with: the user settings Murmello wrote (the profile's model and reasoning), until the SDK says otherwise.
       const configDirectory =
         this.environment.CLAUDE_CONFIG_DIR ?? join(this.environment.HOME ?? '/home/agent', '.claude');
       let model: string | null = null,
@@ -635,9 +533,7 @@ export class ClaudeChild {
         };
         if (typeof settings.model === 'string') model = settings.model;
         if (typeof settings.effortLevel === 'string') effort = settings.effortLevel;
-      } catch {
-        /* none: Claude Code's own defaults */
-      }
+      } catch {}
       this.send({
         type: 'opened',
         commands: ready.commands ?? [],
@@ -659,7 +555,6 @@ export class ClaudeChild {
         const said = message as { type?: unknown; subtype?: unknown; cwd?: unknown };
         if (said.type === 'system' && said.subtype === 'init' && typeof said.cwd === 'string')
           this.more.placed?.(said.cwd, this.cwd);
-        // A turn ended: its title is said anew, which also hears a name the person gave the agent meanwhile.
         if (said.type === 'result') void this.sayTitle(true);
         this.send({ type: 'message', message });
       }
@@ -670,7 +565,6 @@ export class ClaudeChild {
     }
   }
 
-  /** A tool call Claude Code's rules don't decide: the driver asks the person, and the turn waits for the answer. */
   private async ask(
     name: string,
     input: Record<string, unknown>,
@@ -715,8 +609,6 @@ export class ClaudeChild {
   }
 }
 
-/** The child's main: requests read a line at a time until stdin closes, answers written a line at a time. */
-/** The tool's answer: its text, or what went wrong (`failed`, then why) as an error the coding agent reads. */
 async function said(work: () => Promise<string>, failed = "The shells couldn't be read") {
   try {
     return { content: [{ type: 'text' as const, text: await work() }] };
@@ -728,17 +620,11 @@ async function said(work: () => Promise<string>, failed = "The shells couldn't b
 
 const readOnly = { annotations: { readOnlyHint: true } };
 
-/** An agent as a tool names it: its id. */
 const agentNamed = z
   .string()
   .regex(/^agt-[0-9a-f]{12}$/)
   .describe('The agent, by its id as list_agents gives it: agt-…');
 
-/**
- * The agents on this computer as tools of the Workspace agent's (`workspace.ts`). Listing and reading are allowed
- * without asking. Sending, starting and stopping act on the person's other agents, so they go through the
- * conversation's permission mode as any tool that changes something does.
- */
 function workspaceTools(sdk: typeof claudeSdk, engine: NonNullable<ReturnType<typeof engineFrom>>) {
   const failed = "The agents couldn't be reached";
   return {
@@ -820,10 +706,6 @@ function workspaceTools(sdk: typeof claudeSdk, engine: NonNullable<ReturnType<ty
   };
 }
 
-/**
- * The agents on the agent's board as tools of Claude Code's (`peers.ts`), allowed without asking: they reach only the
- * agents the board's lines allow, which the person drew.
- */
 function peerTools(sdk: typeof claudeSdk, engine: NonNullable<ReturnType<typeof engineFrom>>) {
   return {
     tools: [
@@ -855,11 +737,6 @@ function peerTools(sdk: typeof claudeSdk, engine: NonNullable<ReturnType<typeof 
   };
 }
 
-/**
- * Murmello's own tools of Claude Code's, served in this process: the shells beside the agent (`shells.ts`), which only
- * read what the person's terminals show and are allowed without asking; widgets; and the other agents, which the
- * Workspace agent reaches all of (`workspaceTools`) and any other agent reaches along its board's lines (`peerTools`).
- */
 function shellTools(
   sdk: typeof claudeSdk,
   engine: NonNullable<ReturnType<typeof engineFrom>>,
@@ -905,7 +782,6 @@ function shellTools(
         readOnly,
       ),
       ...others.tools,
-      // A widget is drawn by the app from the call itself; the tool only says it was shown.
       sdk.tool('widget_guide', widgetToolText.guide, {}, async () => said(async () => widgetGuide), readOnly),
       sdk.tool(
         'show_widget',
@@ -939,7 +815,6 @@ function shellTools(
   };
 }
 
-/** A path as the system has it, so two spellings of one folder compare equal. */
 function real(path: string) {
   try {
     return realpathSync(path);
@@ -951,15 +826,6 @@ function real(path: string) {
 const reportWorktree = (error: unknown) =>
   process.stderr.write(`claude-child: the worktree: ${error instanceof Error ? error.message : String(error)}\n`);
 
-/**
- * Keeps the engine's record of where the agent works true to what its session does (`worktrees.ts`). When the session
- * steps into a worktree with Claude Code's own tools, the engine takes it up; when it steps out, the engine lets it go.
- * An agent the engine already made a worktree for is refused a second one: it has one place of its own. The folder the
- * session is in is said to the engine too, when it has changed: Claude Code names it in everything it tells a hook, so
- * it is read after each round of tool calls and each worktree step, and as each turn opens and ends. (Its own event for
- * a changed folder is not told to a program that starts it this way.) A tool call a subagent makes moves the subagent,
- * not the session, and is left alone.
- */
 function follow(engine: NonNullable<ReturnType<typeof engineFrom>>): {
   hooks: Record<string, unknown>;
   placed: (at: string, from: string) => void;
@@ -971,7 +837,6 @@ function follow(engine: NonNullable<ReturnType<typeof engineFrom>>): {
     tool_input?: { path?: unknown };
     tool_response?: { worktreePath?: unknown };
   };
-  /** The folder last said to the engine, so only a change is said; null makes the next one said whatever it is. */
   let last: string | null = null;
   const say = async (at: string) => {
     if (at === last) return;
@@ -982,7 +847,6 @@ function follow(engine: NonNullable<ReturnType<typeof engineFrom>>): {
     if (!input.agent_id && typeof input.cwd === 'string') await say(input.cwd);
     return {};
   };
-  /** Why the engine wouldn't take a worktree up, said to the coding agent before it steps in. */
   const reasons: Record<string, string> = {
     worktree_taken: 'Another agent works in that worktree. Make one of your own by giving EnterWorktree a name.',
     worktree_elsewhere:
@@ -1007,8 +871,6 @@ function follow(engine: NonNullable<ReturnType<typeof engineFrom>>): {
             } catch {
               return refuse('Murmello couldn’t be reached to keep track of the worktree. Try again in a moment.');
             }
-            // An existing worktree is asked about before the session steps in; one that isn't a worktree at all is
-            // Claude Code's to refuse.
             const path = input.tool_input?.path;
             if (typeof path !== 'string') return {};
             const refused = await adoptWorktree(engine, path, true).then(
@@ -1029,8 +891,6 @@ function follow(engine: NonNullable<ReturnType<typeof engineFrom>>): {
             const path = input.tool_response?.worktreePath;
             if (input.tool_name === 'ExitWorktree') await leaveWorktree(engine).catch(reportWorktree);
             else if (typeof path === 'string') await adoptWorktree(engine, path).catch(reportWorktree);
-            // Where the session is after the step, said anew once the engine has the worktree right: it may have come
-            // back to a folder other than the agent's own.
             last = null;
             if (typeof input.cwd === 'string') await say(input.cwd);
             return {};
@@ -1038,24 +898,15 @@ function follow(engine: NonNullable<ReturnType<typeof engineFrom>>): {
         ],
       },
     ],
-    // A shell command may have changed the session's folder (a `cd` that stays). It is read once the tool calls made
-    // together have all ended, and as the turn ends: what one call of several is told can be the folder before another
-    // of them changed it.
     PostToolBatch: [{ hooks: [settled] }],
     Stop: [{ hooks: [settled] }],
   };
-  /**
-   * As a turn opens, with the session at `at` and started from `from`. A session back in the folder it was started in
-   * is in no worktree of its own making; anywhere else it may be in one, which it finds again by itself when it is
-   * started anew. Then the engine is told where it is, which a session started again may have left behind.
-   */
   const placed = (at: string, from: string) => {
     if (at === last) return;
     void (async () => {
       if (real(at) === real(from)) await leaveWorktree(engine).catch(reportWorktree);
       else
         await adoptWorktree(engine, at).catch((error: unknown) => {
-          // A folder that is no worktree is simply where the session is.
           if (!(error instanceof Error) || error.message !== 'not_a_worktree') reportWorktree(error);
         });
       last = null;
@@ -1070,7 +921,6 @@ export async function runChild() {
     Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   );
   const engine = engineFrom(environment);
-  // Taken out of what Claude Code is started with, as the engine's access is.
   const hidden = environment[sandboxVariable] ? (JSON.parse(environment[sandboxVariable]) as string[]) : null;
   delete environment[sandboxVariable];
   const sdk = await load(environment[libraryVariable]);
@@ -1091,7 +941,6 @@ export async function runChild() {
       ...(hidden ? { hidden } : {}),
       ...(plain ? { settingSources: [] } : {}),
       ...(following ? { placed: following.placed } : {}),
-      // A check of a copy takes none of the person's servers, as it reads none of their settings, and names no agent.
       ...(engine && !plain
         ? { servers: () => givenServers(engine), titled: (title) => reportTitle(engine, title) }
         : {}),

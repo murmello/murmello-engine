@@ -1,8 +1,3 @@
-//! An agent's worktree (`/v1/agents/{id}/worktree`): where it stands against its base, its choices (what a turn's end
-//! does with it, how its work lands), its base brought into it, and its branch landed. Bringing in and landing wait for
-//! the agent's turn to end. An agent's own driver also says here when its session moved into a worktree by itself, or
-//! out of it: the engine takes that worktree up as the agent's, or lets it go, so every app sees where the agent works.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -49,7 +44,6 @@ fn kept_path(engine: &Engine, id: &str) -> PathBuf {
     crate::drivers::folder(engine, id).join("worktree.json")
 }
 
-/// The agent's worktree and what the engine keeps beside it, worked out and kept for one made before it was.
 async fn of(engine: &Engine, agent: &AgentRecord) -> Result<(AgentWorktree, Kept), Refusal> {
     let made = agent.worktree.clone().ok_or(NO_WORKTREE)?;
     let at = kept_path(engine, &agent.id);
@@ -130,15 +124,10 @@ async fn choose(State(engine): Shared, Param(id): Param<String>, Body(choice): B
 #[serde(deny_unknown_fields)]
 struct Adopt {
     path: String,
-    /// Only asks whether the worktree could be taken up: nothing is recorded.
     #[serde(default)]
     check: bool,
 }
 
-/// Takes up the worktree an agent's session moved into as where the agent works: asked by the agent's own driver, as
-/// its coding agent enters one mid-conversation. An agent the engine made a worktree for keeps that one; one that had
-/// taken up another moves to this one. The driver first asks whether it could be (`check`), before the session moves,
-/// so a worktree another agent works in is refused while there is still time to stay out of it.
 async fn adopt(State(engine): Shared, Param(id): Param<String>, Body(asked): Body<Adopt>) -> Answer {
     let mut agent = agent_of(&engine, &id)?;
     let path = Path::new(&asked.path);
@@ -164,14 +153,11 @@ async fn adopt(State(engine): Shared, Param(id): Param<String>, Body(asked): Bod
         kept.write(&kept_path(&engine, &id));
     }
     agent.worktree = Some(made);
-    // A session that steps into a worktree is at its top, which is now where the agent works.
     agent.directory = None;
     save(&engine, &mut agent);
     agent_answer(StatusCode::OK, &agent)
 }
 
-/// Lets go of a worktree the engine took up, as the agent's session leaves it: the agent works in its folder again.
-/// The checkout is left as it is, kept or removed by whoever left it. One the engine made stays the agent's.
 async fn leave(State(engine): Shared, Param(id): Param<String>) -> Answer {
     let mut agent = agent_of(&engine, &id)?;
     match &agent.worktree {
@@ -193,10 +179,6 @@ struct Place {
     path: String,
 }
 
-/// Where an agent's session is now, as its own driver says each time the coding agent changes its working folder, and
-/// as each session opens. Kept on the agent's record (`directory`) only while it is somewhere other than where the
-/// agent works, so an app shows where its commands run. Nothing else follows it: the agent's files and git are read
-/// where it works.
 async fn place(State(engine): Shared, Param(id): Param<String>, Body(said): Body<Place>) -> Answer {
     let mut agent = agent_of(&engine, &id)?;
     let path = Path::new(&said.path);

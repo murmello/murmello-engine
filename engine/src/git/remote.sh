@@ -1,13 +1,3 @@
-# Fetches, pulls or pushes the branch a repository is on (OP: fetch, pull or push), with the person's own git and the
-# credentials it already has (a credential helper, an SSH key, the GitHub CLI's): it never asks for any, so one that
-# would have to fails at once. Then the branches as branches.sh lists them.
-#  - fetch: every remote, pruning branches gone from them.
-#  - pull: the branch it follows, rebased onto (nothing tracked may be uncommitted; one that stops at a conflict is
-#    undone); with none followed, origin's of the same name.
-#  - push: to the branch it follows, else to origin's of the same name, which it then follows.
-# Exit 3: nothing to pull from; 83: something isn't committed; 84: it stopped at a conflict, and was undone; 86: the
-# folder is on no branch; 87: the remote has commits this lacks (pull first); 88: no remote; 89: the remote refused
-# who the person is (or wanted to be told). Arguments: folder path op.
 WS=$1 P=$2 OP=$3
 export GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never
 [ -n "${GIT_SSH_COMMAND:-}" ] || export GIT_SSH_COMMAND="ssh -o BatchMode=yes"

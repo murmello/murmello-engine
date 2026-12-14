@@ -11,14 +11,6 @@ import {
   type SentMessage,
 } from '@murmello/contract/client';
 
-/**
- * Reaching the engine, and naming its agents. The engine is the one `engine.json` names (`discover`), unless
- * `MURMELLO_ENGINE_URL` and `MURMELLO_ENGINE_TOKEN` name another address or token: an engine reached through a
- * forwarded port with its `remote.json`, say.
- */
-
-/** Why a command stops short, and its exit code: 1 the engine refused or it didn't happen, 2 the command was wrong, 3 no
- *  engine was found. `code` is the engine's code for a refusal, or one of the tool's own. */
 export class Failure extends Error {
   override readonly name = 'Failure';
   readonly exit: 1 | 2 | 3;
@@ -34,7 +26,6 @@ export class Failure extends Error {
 
 export const usage = (message: string) => new Failure(2, 'usage', message);
 
-/** A refusal, or an engine not found, as a `Failure`; anything else is thrown on. */
 export function failure(error: unknown): Failure {
   if (error instanceof Failure) return error;
   if (error instanceof DiscoveryError) {
@@ -49,10 +40,6 @@ export function failure(error: unknown): Failure {
   throw error;
 }
 
-/**
- * A client of the engine, checked to answer and to speak a contract this tool can use: an engine too old or too new
- * for it is refused in words, before any command is tried on it.
- */
 export async function connect(): Promise<EngineClient> {
   const url = process.env.MURMELLO_ENGINE_URL;
   const token = process.env.MURMELLO_ENGINE_TOKEN;
@@ -75,11 +62,6 @@ export async function connect(): Promise<EngineClient> {
 
 const fullId = /^agt-[0-9a-f]{12}$/;
 
-/**
- * The agent `named` names: its id; else the one agent with that name; else the one whose id (with or without `agt-`) or
- * name starts with it. A full id is taken as it is, unlisted, so a caller bound to one agent (which can't list the
- * others) still names it.
- */
 export async function findAgent(client: EngineClient, named: string): Promise<Agent> {
   if (!named) throw usage('Name an agent: its id, or its name');
   if (fullId.test(named)) return client.agent(named);
@@ -100,13 +82,8 @@ export async function findAgent(client: EngineClient, named: string): Promise<Ag
   });
 }
 
-/** The parts of a version (`2.1.3 (Claude Code)` is 2, 1, 3), for comparing. */
 const parts = (version: string) => (version.match(/\d+(\.\d+)*/)?.[0] ?? '').split('.').map(Number);
 
-/**
- * Whether the installed release is one the runtime's driver speaks: of a major it drives, and no older than its first.
- * The engine's own terminal runtime has no driver and no release to check.
- */
 export function usable(runtime: Runtime): boolean {
   if (runtime.surface === 'terminal') return true;
   if (!runtime.installed) return false;
@@ -123,7 +100,6 @@ export function usable(runtime: Runtime): boolean {
   });
 }
 
-/** A new agent as `murmello new` and `create_agent` take it. */
 export type AgentToMake = {
   folder: string;
   runtime?: string | undefined;
@@ -135,11 +111,6 @@ export type AgentToMake = {
   message?: string | undefined;
 };
 
-/**
- * Makes an agent and, given a message, sends it as its first (which starts it). Without a runtime named, the first usable
- * one the engine lists is taken. A folder is a full path (or one from `~/`); a relative one
- * is read from this process's folder. When the message is refused the agent stays made, and the failure says its id.
- */
 export async function makeAgent(
   client: EngineClient,
   wanted: AgentToMake,
@@ -147,7 +118,6 @@ export async function makeAgent(
   const folder = wanted.folder.startsWith('~/') ? wanted.folder : resolve(wanted.folder);
   let runtime = wanted.runtime;
   if (!runtime) {
-    // A terminal agent needs a command, which this doesn't take: a coding agent with a conversation is what is made.
     const first = (await client.runtimes()).find((each) => each.surface === 'conversation' && usable(each));
     if (!first)
       throw new Failure(1, 'runtime_missing', 'No coding agent the engine drives is installed and usable here');

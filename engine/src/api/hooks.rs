@@ -1,5 +1,3 @@
-//! The person's hooks (`hooks`): read whole, and replaced whole.
-
 use axum::Router;
 use axum::extract::State;
 use axum::http::StatusCode;

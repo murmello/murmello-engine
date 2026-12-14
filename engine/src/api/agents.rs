@@ -1,5 +1,3 @@
-//! The agents' records and lifecycle: made, listed, put on a board, ended and deleted.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -35,7 +33,6 @@ pub(super) fn agent_answer(status: StatusCode, agent: &AgentRecord) -> Answer {
     ok(status, json!({ "agent": agent }))
 }
 
-/// The agent a path names, or `agent_not_found`.
 fn found(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
     if !ids::is_agent(id) {
         return Err(INVALID_REQUEST);
@@ -43,7 +40,6 @@ fn found(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
     engine.store.agent(id).ok_or(AGENT_NOT_FOUND)
 }
 
-/// An agent changed: its revision and time moved on, kept, and said to every app.
 pub(super) fn save(engine: &Engine, agent: &mut AgentRecord) {
     agent.revision = engine.store.next_revision();
     agent.updated_at = crate::now();
@@ -80,25 +76,18 @@ struct ModelRequest {
 pub(super) struct CreateRequest {
     runtime: RuntimeType,
     folder: String,
-    /// `false` or absent: in the folder itself; an object: in a worktree of its repository.
     #[serde(default)]
     worktree: Option<Value>,
     name: Option<String>,
-    /// The app's words for what it is first asked: its name until its session has a title, where the person gave none.
     title: Option<String>,
     mode: Option<String>,
     model: Option<ModelRequest>,
     board: Option<String>,
-    /// A terminal agent's program and its arguments; required for one, refused for any other.
     command: Option<Vec<String>>,
-    /// Made sandboxed; only with a runtime whose driver can confine it.
     sandbox: Option<bool>,
-    /// The profile it is made on (`profiles`); absent or `own` for the person's own settings.
     profile: Option<String>,
 }
 
-/// The profile a request names, checked against its runtime: one the engine keeps, for the coding agent profiles are
-/// of. The person's own is no profile to keep.
 fn profile_of(engine: &Engine, request: &CreateRequest) -> Result<Option<String>, Refusal> {
     match request.profile.as_deref() {
         None | Some(crate::profiles::OWN) => Ok(None),
@@ -109,12 +98,8 @@ fn profile_of(engine: &Engine, request: &CreateRequest) -> Result<Option<String>
     }
 }
 
-/// The most words a command has: the program and its arguments.
 const COMMAND_WORDS: usize = 64;
 
-/// The command a request names, checked against its runtime: a terminal agent's program and its arguments (1 to
-/// `COMMAND_WORDS` of them, the program not empty, none with a NUL a program can't be given), and none for another.
-/// A terminal agent has no conversation, so neither its mode nor its model is asked for.
 fn command_of(request: &CreateRequest) -> Result<Option<Vec<String>>, Refusal> {
     if !request.runtime.is_terminal() {
         return if request.command.is_some() { Err(INVALID_REQUEST) } else { Ok(None) };
@@ -129,15 +114,12 @@ fn command_of(request: &CreateRequest) -> Result<Option<Vec<String>>, Refusal> {
     Ok(Some(command.clone()))
 }
 
-/// A folder as the person names it (`folders::path_of`), where there is one.
 fn folder_of(named: &str) -> Option<PathBuf> {
     crate::folders::path_of(named).filter(|path| path.is_dir())
 }
 
-/// The most characters an agent's name has.
 pub(super) const MOST_NAME: usize = 80;
 
-/// A name a request gives, trimmed: 1 to `MOST_NAME` characters, without a NUL.
 pub(super) fn given_name(name: &str) -> Result<String, Refusal> {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed.chars().count() > MOST_NAME || trimmed.contains('\0') {
@@ -146,8 +128,6 @@ pub(super) fn given_name(name: &str) -> Result<String, Refusal> {
     Ok(trimmed.to_owned())
 }
 
-/// A new agent's name, and whether it is the person's own: theirs, else the app's words for what it is first asked,
-/// else its folder's name (its runtime's, where the folder has none).
 fn name_for(
     given: Option<String>,
     title: Option<String>,
@@ -164,8 +144,6 @@ fn name_for(
     }
 }
 
-/// An agent made as the person asks for one. The Workspace agent's profile is the engine's to put an agent on
-/// (`workspace::open`), so one asked for on it is refused.
 async fn create(State(engine): Shared, Body(request): Body<CreateRequest>) -> Answer {
     if request.on_workspace_profile() {
         return Err(INVALID_REQUEST);
@@ -179,8 +157,6 @@ impl CreateRequest {
     }
 }
 
-/// A new agent's record, made and kept: its folder found, its worktree made where one is asked for, and what its first
-/// start is asked for kept beside it.
 pub(super) async fn make(engine: &Engine, request: CreateRequest) -> Result<AgentRecord, Refusal> {
     let command = command_of(&request)?;
     let profile = profile_of(engine, &request)?;
@@ -190,12 +166,10 @@ pub(super) async fn make(engine: &Engine, request: CreateRequest) -> Result<Agen
     {
         return Err(BOARD_NOT_FOUND);
     }
-    // A runtime no driver says is refused as one not installed: the person has no program for it either way.
     let runtime = runtimes::get(&request.runtime).await.ok_or(Refusal(StatusCode::CONFLICT, "runtime_missing"))?;
     let Some(version) = runtime.installed.clone() else {
         return Err(Refusal(StatusCode::CONFLICT, "runtime_missing"));
     };
-    // The terminal runtime is the engine's own: no driver, so no release one speaks.
     if !runtime.usable() && command.is_none() {
         return Err(Refusal(StatusCode::CONFLICT, "runtime_too_old"));
     }
@@ -261,8 +235,6 @@ pub(super) async fn make(engine: &Engine, request: CreateRequest) -> Result<Agen
     Ok(agent)
 }
 
-/// Runs an agent: its driver started and followed. Its coding agent starts with its first prompt. A terminal agent's
-/// program is started at once, in its terminal.
 async fn start(State(engine): Shared, Param(id): Param<String>) -> Answer {
     if found(&engine, &id)?.command.is_some() {
         return start_program(&engine, &id).await;
@@ -296,8 +268,6 @@ async fn start(State(engine): Shared, Param(id): Param<String>) -> Answer {
     agent_answer(StatusCode::ACCEPTED, &agent)
 }
 
-/// A terminal agent started: its program run in its terminal, its state from then on as the program says
-/// (`terminal_agents::watch`).
 async fn start_program(engine: &Engine, id: &str) -> Answer {
     let _alone = terminal_agents::lock().await;
     let mut agent = found(engine, id)?;
@@ -323,8 +293,6 @@ async fn start_program(engine: &Engine, id: &str) -> Answer {
     agent_answer(StatusCode::ACCEPTED, &agent)
 }
 
-/// Restarts an agent in place, its conversation kept: its driver stopped and started again. A turn running is cut
-/// off, and the driver started again continues it. A terminal agent's program is ended and started again.
 async fn restart(State(engine): Shared, Param(id): Param<String>) -> Answer {
     if found(&engine, &id)?.command.is_some() {
         return restart_program(&engine, &id).await;
@@ -368,9 +336,6 @@ async fn restart_program(engine: &Engine, id: &str) -> Answer {
     ok(StatusCode::ACCEPTED, json!({ "agent": agent, "when": "now" }))
 }
 
-/// Ends an agent: its driver and its shells stopped; its folder, worktree and conversation stay, until it has been
-/// ended for `ended::KEPT_DAYS` (`ended::watch`). A turn running is stopped first, so it ends as cancelled rather than
-/// being continued when the agent is started again.
 async fn end(State(engine): Shared, Param(id): Param<String>) -> Answer {
     let _alone = if found(&engine, &id)?.command.is_some() { Some(terminal_agents::lock().await) } else { None };
     let mut agent = found(&engine, &id)?;
@@ -414,7 +379,6 @@ struct NameRequest {
     name: String,
 }
 
-/// The person's own name for an agent, kept from then on: its session's title no longer names it.
 async fn rename(State(engine): Shared, Param(id): Param<String>, Body(request): Body<NameRequest>) -> Answer {
     let mut agent = found(&engine, &id)?;
     let name = given_name(&request.name)?;
@@ -426,7 +390,6 @@ async fn rename(State(engine): Shared, Param(id): Param<String>, Body(request): 
     agent_answer(StatusCode::OK, &agent)
 }
 
-/// The most characters of a session's title that are read.
 const MOST_TITLE: usize = 200;
 
 #[derive(Deserialize)]
@@ -435,9 +398,6 @@ struct TitleRequest {
     title: String,
 }
 
-/// The title of an agent's session, as its own driver says it: on one line and cut to a name's length, it is the
-/// agent's name unless the person named it. The answer says whether they did, so the driver can give the session
-/// their name.
 async fn title(State(engine): Shared, Param(id): Param<String>, Body(said): Body<TitleRequest>) -> Answer {
     let mut agent = found(&engine, &id)?;
     let line = said.title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -455,7 +415,6 @@ async fn title(State(engine): Shared, Param(id): Param<String>, Body(said): Body
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BoardRequest {
-    /// Required: `null` takes the agent off its board.
     board: Option<String>,
 }
 

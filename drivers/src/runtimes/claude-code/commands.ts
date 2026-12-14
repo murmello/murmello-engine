@@ -1,11 +1,6 @@
 import type { Command } from '../../protocol.js';
 import type { SdkCommand } from './wire.js';
 
-/**
- * Claude Code's commands the conversation never offers and never sends it, with what it says in their place: those
- * that act on its terminal or its own windows of agents, which Murmello draws itself, and those that open a web browser
- * on the computer it runs on.
- */
 const notOffered = (name: string) => `/${name} isn’t offered in Murmello.`;
 const extraUsage = 'Extra usage is managed on Claude’s site: claude.ai/settings/usage';
 export const withheldCommands: Readonly<Record<string, string>> = {
@@ -21,7 +16,6 @@ export const withheldCommands: Readonly<Record<string, string>> = {
   'usage-credits': extraUsage,
 };
 
-/** Its commands as the chat box lists them: the withheld ones left out, by their names and their other names. */
 export function listedCommands(said: unknown): Command[] {
   if (!Array.isArray(said)) return [];
   return (said as SdkCommand[]).flatMap((command) => {

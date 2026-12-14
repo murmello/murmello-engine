@@ -1,16 +1,3 @@
-//! The folders on this computer an agent could work in, found as the person types one (`GET /v1/folders`). A path is
-//! read live, one folder at a time. A name is looked for in an index of the folders under the person's home, kept for
-//! the engine's life and on disk between lives (`folders.tsv` in its data folder), and kept current by the system's
-//! file events: `FSEvents` on macOS, one recursive watch on home; inotify on Linux, one watch on each folder indexed,
-//! since a recursive watch there would put one on every folder under home, those the index skips included.
-//!
-//! The index starts the first time folders are asked for, never as the engine starts: an engine nobody asks never
-//! reads the person's home (on macOS, reading it is what shows the system's folder-access prompts, which then come while
-//! the person is choosing a folder). It loads what was kept and answers from it at once, scans home again on a thread
-//! of its own, and from then on reads a folder again when an event says it changed.
-//!
-//! Everything here is blocking filesystem work, run off the engine's threads.
-
 use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::io::Write as _;
@@ -26,30 +13,18 @@ use serde::Serialize;
 
 use crate::files::EXCLUDED;
 
-/// The most folders an answer holds.
 pub const MOST: usize = 50;
-/// How deep under home the index goes: a folder this many levels down is indexed, but not what is inside it.
 const DEPTH: usize = 8;
-/// How deep under a repository's top folder the index goes: what is deeper is the repository's own business.
 const REPOSITORY_DEPTH: u8 = 3;
-/// The most folders the index holds; a scan is breadth-first, so it is the deepest that are left out.
 const CAPACITY: usize = 200_000;
-/// How long the events about a folder must be quiet before it is read again.
 const QUIET: Duration = Duration::from_millis(300);
-/// How often an index changed by events is written down, at most.
 const WRITE_EVERY: Duration = Duration::from_secs(30);
-/// How old a scan may be before an index the system couldn't watch whole is scanned again, when folders are asked for.
 const RESCAN_UNWATCHED: Duration = Duration::from_mins(1);
-/// The kept index's first line: another is a format this engine doesn't read, and the index is built again.
 const FORMAT: &str = "murmello-folders 1";
-/// Folders the system shows as one thing (an app, a library, a project bundle): never what an agent works in.
 const PACKAGES: [&str; 8] =
     [".app", ".bundle", ".framework", ".photoslibrary", ".musiclibrary", ".tvlibrary", ".xcodeproj", ".xcworkspace"];
-/// Linux has no recursive watch of its own: each folder indexed is watched.
 const PER_FOLDER: bool = cfg!(target_os = "linux");
 
-/// A folder as the person names it: a full path, their home (`~`), or one from it (`~/`). Whether it is there isn't
-/// asked; none when it is none of these, or names home and there is none.
 pub fn path_of(named: &str) -> Option<PathBuf> {
     match named.strip_prefix("~/") {
         Some(rest) => Some(dirs::home_dir()?.join(rest)),
@@ -59,32 +34,25 @@ pub fn path_of(named: &str) -> Option<PathBuf> {
     }
 }
 
-/// One folder found, as the interface writes it: `~` for home, `~/…` inside it, else its full path.
 #[derive(Serialize)]
 pub struct Found {
     pub path: String,
-    /// It has a `.git`: a folder, or the file a linked worktree or a submodule has.
     pub repository: bool,
 }
 
 #[derive(Serialize)]
 pub struct Folders {
     pub folders: Vec<Found>,
-    /// A first scan, with no index kept from before, is still going: asking again shortly may find more.
     pub indexing: bool,
 }
 
 static DATA: OnceLock<PathBuf> = OnceLock::new();
 static INDEX: OnceLock<Option<Arc<Index>>> = OnceLock::new();
 
-/// Where the engine keeps its data, said as it starts; the index is only read and made once folders are asked for.
 pub fn open(data: &Path) {
     let _ = DATA.set(data.to_owned());
 }
 
-/// The folders what was typed could become. Empty or `~`: home's own. A path (`~/…` or `/…`): the folders inside it
-/// when it ends in `/`, else those beside it whose names begin as its last part does, then the indexed folders deeper
-/// under the same one whose names hold that part. Anything else is a name, looked for in the index (`find_named`).
 pub fn find(typed: &str) -> Folders {
     let index = INDEX.get_or_init(Index::start).clone();
     let text = typed.trim();
@@ -100,7 +68,6 @@ pub fn find(typed: &str) -> Folders {
     Folders { folders, indexing }
 }
 
-/// A path as `find` reads it, the way the desktop's own completion did: the base is written back as it was typed.
 fn find_path(index: Option<&Index>, text: &str) -> Vec<Found> {
     let inside = text == "~" || text.ends_with('/');
     let cut = text.rfind('/').map_or(0, |at| at + 1);
@@ -135,10 +102,6 @@ fn find_path(index: Option<&Index>, text: &str) -> Vec<Found> {
     found
 }
 
-/// A name as `find` reads it: home's own folders whose names begin with it, read live (when it has no `/`), then the
-/// indexed folders whose own name holds its last part and whose path holds each earlier part, in order, all in any
-/// case. Those whose name is the part come first, then those whose name begins with it, then the rest; within each,
-/// repositories first, then the shallower, then by path.
 fn find_named(index: Option<&Index>, text: &str) -> Vec<Found> {
     let name = text.trim_end_matches('/');
     let mut found: Vec<Found> = Vec::new();
@@ -162,8 +125,6 @@ fn find_named(index: Option<&Index>, text: &str) -> Vec<Found> {
     found
 }
 
-/// The folders in one folder whose names begin with `begun`, in any case, each with whether it is a repository, sorted
-/// by name in any case: hidden ones only when `begun` begins with `.`, and a link to a folder counts. At most `MOST`.
 fn live(folder: &Path, begun: &str) -> Vec<(String, bool)> {
     let Ok(entries) = fs::read_dir(folder) else { return Vec::new() };
     let begun = begun.to_lowercase();
@@ -189,58 +150,37 @@ fn live(folder: &Path, begun: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// One indexed folder. Its key in the index is its path from home, its parts joined by `/`.
 struct Folder {
     repository: bool,
-    /// How many levels below the top of the repository it is in it is (0 for that top); none outside one. Home is never
-    /// taken as a repository's top here, so a home kept in git is indexed as deep as any other.
     inside: Option<u8>,
-    /// The scan that last saw it: what the latest whole scan didn't see is gone once it ends.
     seen: u32,
-    /// Its key in lower case, for looking names up in any case.
     lower: Box<str>,
 }
 
-/// What a folder holds, as the index reads it.
 struct Read {
     repository: bool,
-    /// The folders in it the index takes, by name.
     children: Vec<String>,
 }
 
-/// What the watcher's thread hands the worker.
 #[derive(Default)]
 struct Marks {
-    /// Folders to read again, by key.
     folders: HashSet<String>,
-    /// When the last was marked.
     last: Option<Instant>,
-    /// A whole scan was asked for.
     rescan: bool,
 }
 
 struct Index {
-    /// Home as the person names it, which answers are written from.
     home: PathBuf,
-    /// Home where it really is: `FSEvents` reports real paths.
     real: PathBuf,
-    /// Home's file system: a folder on another isn't entered.
     device: u64,
-    /// Where it is kept; none without a data folder.
     kept: Option<PathBuf>,
     folders: RwLock<BTreeMap<String, Folder>>,
-    /// An index there is to answer from: one kept, or a scan ended.
     built: AtomicBool,
     scanning: AtomicBool,
-    /// A whole scan was asked for while one ran: another follows it.
     again: AtomicBool,
-    /// The number of the latest whole scan.
     generation: AtomicU32,
-    /// When the last whole scan ended.
     scanned: Mutex<Option<Instant>>,
-    /// The system's limit on watches was reached: some folders aren't watched.
     unwatched: AtomicBool,
-    /// Changed since it was last written.
     changed: AtomicBool,
     marks: Mutex<Marks>,
     woken: Condvar,
@@ -251,12 +191,10 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The key of a folder inside another: `name` in home, `parent/name` deeper.
 fn child_key(parent: &str, name: &str) -> String {
     if parent.is_empty() { name.to_owned() } else { format!("{parent}/{name}") }
 }
 
-/// How many levels below home a key is.
 fn depth_of(key: &str) -> usize {
     if key.is_empty() { 0 } else { key.matches('/').count() + 1 }
 }
@@ -265,13 +203,10 @@ fn parent_of(key: &str) -> &str {
     key.rsplit_once('/').map_or("", |(parent, _)| parent)
 }
 
-/// Whether a folder's own folders are indexed: it isn't as deep as the index goes, nor as deep in a repository.
 fn lists(depth: usize, inside: Option<u8>) -> bool {
     depth < DEPTH && inside.is_none_or(|levels| levels < REPOSITORY_DEPTH)
 }
 
-/// Whether a folder of this name is one the index enters: not hidden, not a cache or build output, not a package, and
-/// named in plain text.
 fn indexable(name: &str, in_home: bool) -> bool {
     !(name.starts_with('.')
         || EXCLUDED.contains(&name)
@@ -281,8 +216,6 @@ fn indexable(name: &str, in_home: bool) -> bool {
 }
 
 impl Index {
-    /// The index of the person's home, loaded from what was kept and brought up to date on a thread of its own; none
-    /// when there is no home.
     fn start() -> Option<Arc<Index>> {
         let home = dirs::home_dir()?;
         let device = fs::metadata(&home).ok()?.dev();
@@ -316,8 +249,6 @@ impl Index {
         self.scanning.load(Ordering::Relaxed) && !self.built.load(Ordering::Relaxed)
     }
 
-    /// The key of a folder under home (empty for home), whether it is named from home as the person names it or from
-    /// where home really is; none outside it, or for a path that isn't plain text.
     fn relative(&self, path: &Path) -> Option<String> {
         let rest = path.strip_prefix(&self.real).or_else(|_| path.strip_prefix(&self.home)).ok()?;
         let parts: Option<Vec<&str>> = rest.components().map(|part| part.as_os_str().to_str()).collect();
@@ -328,8 +259,6 @@ impl Index {
         if key.is_empty() { self.home.clone() } else { self.home.join(key) }
     }
 
-    /// The indexed folders whose own name holds `last` and whose path holds each of `earlier`, in order (all in lower
-    /// case), under `under` when it is said and then at least two levels below it: at most `most`, best first.
     fn search(&self, earlier: &[&str], last: &str, under: Option<&str>, most: usize) -> Vec<(String, bool)> {
         let folders = self.folders.read().unwrap_or_else(PoisonError::into_inner);
         let entries: Box<dyn Iterator<Item = (&String, &Folder)>> = match under {
@@ -373,7 +302,6 @@ impl Index {
         ranked.into_iter().map(|(_, _, _, key, repository)| (key.to_owned(), repository)).collect()
     }
 
-    /// What a folder holds that the index takes; an error when it can't be read (or is no longer there).
     fn read(&self, key: &str) -> std::io::Result<Read> {
         let mut read = Read { repository: false, children: Vec::new() };
         for entry in fs::read_dir(self.path(key))? {
@@ -393,8 +321,6 @@ impl Index {
         Ok(read)
     }
 
-    /// Reads folders breadth-first from those given, indexing what each holds that the index takes, until the index
-    /// is full. A folder that can't be read is dropped, with what was under it.
     fn walk(&self, from: Vec<String>, generation: u32) {
         let mut queue: std::collections::VecDeque<String> = from.into();
         while let Some(key) = queue.pop_front() {
@@ -438,7 +364,6 @@ impl Index {
         }
     }
 
-    /// A whole scan of home, on a thread of its own, unless one runs; then another follows it.
     fn scan(self: &Arc<Self>) {
         if self.scanning.swap(true, Ordering::AcqRel) {
             self.again.store(true, Ordering::Relaxed);
@@ -468,8 +393,6 @@ impl Index {
         }
     }
 
-    /// An index the system couldn't watch whole is scanned again when folders are asked for, once its last scan is a
-    /// minute old.
     fn rescan_if_unwatched(self: &Arc<Self>) {
         if !self.unwatched.load(Ordering::Relaxed) || self.scanning.load(Ordering::Relaxed) {
             return;
@@ -479,9 +402,6 @@ impl Index {
         }
     }
 
-    /// Reads one folder again: what came into it is indexed (and scanned into), what went is dropped with everything
-    /// under it, and whether it is a repository is read again. One that became or stopped being a repository is
-    /// indexed again from it, since how deep the index goes under it changed.
     fn refresh(&self, key: &str) {
         let Ok(read) = self.read(key) else {
             if !key.is_empty() {
@@ -540,7 +460,6 @@ impl Index {
         }
     }
 
-    /// The keys of the folders directly in one.
     fn children(folders: &BTreeMap<String, Folder>, key: &str) -> Vec<String> {
         if key.is_empty() {
             return folders.keys().filter(|child| !child.contains('/')).cloned().collect();
@@ -554,7 +473,6 @@ impl Index {
             .collect()
     }
 
-    /// A folder dropped from the index, and everything under it.
     fn drop_folder(&self, key: &str) {
         let from = format!("{key}/");
         let gone: Vec<String> = {
@@ -583,7 +501,6 @@ impl Index {
         }
     }
 
-    /// Starts watching home: on macOS, all of it; on Linux, home alone, and each folder as it is indexed.
     fn watch(self: &Arc<Self>) {
         let index = Arc::downgrade(self);
         let made = notify::recommended_watcher(move |happened: notify::Result<notify::Event>| {
@@ -601,7 +518,6 @@ impl Index {
         *locked(&self.watcher) = Some(watcher);
     }
 
-    /// On Linux, a folder watched as it is indexed, until the system's limit on watches is reached.
     fn watch_folder(&self, key: &str) {
         if !PER_FOLDER || self.unwatched.load(Ordering::Relaxed) {
             return;
@@ -618,10 +534,6 @@ impl Index {
         }
     }
 
-    /// An event, on the watcher's thread, handled cheaply: one about a plain file's contents, or a plain file made or
-    /// removed, is let go (but a `.git` file, which makes a linked worktree's folder a repository, is not). For the
-    /// rest, the folder it names and the folder that holds it are marked to be read again where the index has them.
-    /// An event that says to scan again, or an error, asks for a whole scan.
     fn happened(&self, happened: notify::Result<notify::Event>) {
         let mut marks = locked(&self.marks);
         let event = match happened {
@@ -664,8 +576,6 @@ impl Index {
         }
     }
 
-    /// The worker: reads marked folders again once their events are quiet, starts a whole scan when one is asked for,
-    /// and writes the index down after changes, at most every `WRITE_EVERY`.
     fn work(self: Arc<Self>) {
         let mut written = Instant::now();
         loop {
@@ -699,7 +609,6 @@ impl Index {
             if rescan {
                 self.scan();
             }
-            // The shallower first: a folder gone takes what was under it, which then needs no reading of its own.
             folders.sort_by_key(|key| depth_of(key));
             for key in folders {
                 self.refresh(&key);
@@ -714,8 +623,6 @@ impl Index {
         }
     }
 
-    /// The index kept: its format, the home it is of, then a line for each folder, `1` or `0` for whether it is a
-    /// repository and then its key. Written whole beside the old one, then put in its place.
     fn write(&self) {
         let Some(kept) = &self.kept else { return };
         let Some(home) = self.home.to_str() else { return };
@@ -739,7 +646,6 @@ impl Index {
         }
     }
 
-    /// The index kept from before, when it is of this format and this home; else none, and the first scan builds one.
     fn load(&self) {
         let Some(text) = self.kept.as_ref().and_then(|kept| fs::read_to_string(kept).ok()) else { return };
         let mut lines = text.lines();
@@ -747,7 +653,6 @@ impl Index {
             return;
         }
         let mut folders: BTreeMap<String, Folder> = BTreeMap::new();
-        // Written in order, so each folder comes after the one that holds it.
         for line in lines {
             let (repository, key) = match line.split_at_checked(1) {
                 Some(("1", key)) => (true, key),

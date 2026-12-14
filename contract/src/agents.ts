@@ -1,10 +1,6 @@
 import { z } from 'zod';
 import type { SchemaRegistry } from './route.ts';
 
-/**
- * An agent as the engine answers it (`GET /v1/agents`, `GET /v1/agents/{id}`): every agent on this computer, ended
- * ones included, until it is deleted. More fields may follow: an app ignores what it doesn't know.
- */
 export const agentSchemas: SchemaRegistry = z.registry();
 const named = <T extends z.ZodType>(schema: T, id: string, description: string, examples?: unknown[]): T => {
   agentSchemas.add(schema, { id, description, ...(examples ? { examples } : {}) });
@@ -14,48 +10,22 @@ const named = <T extends z.ZodType>(schema: T, id: string, description: string, 
 export const agentId = z.string().regex(/^agt-[0-9a-f]{12}$/);
 export const boardId = z.string().regex(/^brd-[0-9a-f]{12}$/);
 export const profileId = z.string().regex(/^prf-[0-9a-f]{12}$/);
-/** What the person's own settings folder is named as, where a profile is: no profile the engine keeps. */
 export const ownProfile = 'own';
-/**
- * The Workspace agent's profile: the engine's own, there from its first start, listed with the others and never renamed
- * or removed. Every agent on it is a Workspace agent (`openWorkspaceAgent`), which an app shows as the person's side
- * chat rather than among their agents.
- */
 export const workspaceProfile = 'prf-000000000000';
 
-/**
- * A coding agent's id (`claude-code`), as its driver names it. Which ones the engine drives it learns from its drivers
- * as it starts (`GET /v1/runtimes`); an agent keeps the id of its runtime after that runtime's driver is gone. One id
- * is the engine's own, never a driver's: `terminal`, an agent that is any program in a terminal the engine holds.
- */
 export const runtimeType = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 export type RuntimeType = z.infer<typeof runtimeType>;
 
-/** The engine's own runtime: an agent that is a program in a terminal, its state as the program reports it. */
 export const terminalRuntime = 'terminal';
 
-/**
- * The terminal a terminal agent's program runs in, beside its shells: attached to and read as they are, never opened
- * or closed through the terminal routes (starting and ending the agent do).
- */
 export const agentTerminalName = 'agent';
 
-/**
- * A record's revision: every change to what the record shows takes a greater one. An app keeps the copy with the
- * greatest, whichever came first (a list read, an event), compared as an integer.
- */
 export const recordRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 
-/**
- * Where an agent stands. `created`: made, not asked to run yet. `idle`: no turn running (asleep or not: opening its
- * conversation wakes it). `waiting-user`: its turn waits for the person. `ended`: stopped for good; its folder stays.
- */
 export const agentStates = ['created', 'starting', 'running', 'waiting-user', 'idle', 'failed', 'ended'] as const;
 
-/** What happens when a worktree agent finishes a turn: ask the person, land it, or keep it on its branch. */
 export const worktreeFinishes = ['ask', 'turn', 'keep'] as const;
 
-/** A branch's name as git takes it, plainly: letters, digits and `._/-`, no `..`, no leading `-` or `/`. */
 export const branchName = z
   .string()
   .min(1)
@@ -79,10 +49,6 @@ export const agentWorktree = named(
   'The worktree of its folder’s repository an agent works in, and its branch.',
 );
 
-/**
- * The words an agent's step is said in: `turn` as a turn starts, else its tool's kind (the conversation's ToolEntry
- * `tool`). Never what the tool was given: a command line, a URL or a pattern can carry a credential.
- */
 export const activityStepWords = {
   turn: 'Working',
   execute: 'Running a command',
@@ -110,10 +76,8 @@ export const agentActivity = named(
   'What an agent is doing now, as its card and rows show it.',
 );
 
-/** A terminal of an agent, by name: its shells `shell`, `shell-2`, `shell-3` …, and a terminal agent's `agent`. */
 export const terminalNamePattern = /^(agent|shell(-([2-9]|[1-9][0-9]{1,2}))?)$/;
 
-/** What a program in a terminal says it is doing, through the Program Status Protocol (OSC 7501). */
 export const programStatus = z.object({
   state: z
     .enum(['idle', 'working', 'done', 'blocked', 'error'])
@@ -126,12 +90,6 @@ export const programStatus = z.object({
   since: z.number().int().describe('When its state last changed (Unix ms)'),
 });
 
-/**
- * What the engine noticed about an agent's folder that the person should know (the newest twenty, oldest first).
- * `folder_missing_paused`: its folder was moved or deleted, so the agent is paused until it is back.
- * `folder_replaced_paused`: another folder is at its place, so the agent is paused until the person confirms it.
- * An app says a code it doesn't know in general words.
- */
 export const agentNotice = named(
   z
     .object({

@@ -3,12 +3,6 @@ import packageJson from '../package.json' with { type: 'json' };
 import { type Answer, type Command, commands } from './commands.ts';
 import { Failure, failure, usage } from './engine.ts';
 
-/**
- * `murmello`: the engine from the command line. With `--json` a command prints one JSON document on stdout and nothing
- * else, its failures included (`{ "error": code, "message": … }`). Exit codes: 0 done, 1 the engine refused or what was
- * asked didn't happen, 2 the command was wrong, 3 no engine was found.
- */
-
 function help(name?: string): string {
   if (name) {
     const command = commands[name];
@@ -42,8 +36,6 @@ async function run(argv: string[]): Promise<Answer | null> {
     const about = rest.find((each) => !each.startsWith('-'));
     return { json: { help: help(about) }, text: help(about) };
   }
-  // The engine's own program answers `murmello engine …` before this tool is started; run by itself, this tool has
-  // no engine to operate.
   if (name === 'engine')
     throw usage(
       'murmello engine … is answered by the installed murmello, or by the engine’s own program: see README.md',
@@ -65,14 +57,12 @@ async function run(argv: string[]): Promise<Answer | null> {
   try {
     return await command.run({ positionals: parsed.positionals, values: parsed.values });
   } catch (error) {
-    // A command called wrong says how it is called.
     if (error instanceof Failure && error.code === 'usage') throw usage(`${error.message}\nmurmello ${command.usage}`);
     throw error;
   }
 }
 
 const argv = process.argv.slice(2);
-// Before the arguments are read: a command that is wrong still answers in JSON when it was asked for.
 const asJson = argv.includes('--json');
 
 try {

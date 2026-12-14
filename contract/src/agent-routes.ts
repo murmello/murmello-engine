@@ -28,10 +28,6 @@ import {
 } from './conversation.ts';
 import { external, type Refusal, type Route, reuse, route, type SchemaRegistry } from './route.ts';
 
-/**
- * Every route an app uses for the agents on this computer: their records and lifecycle, conversation, terminal and
- * ports, files, git and worktree. The engine parses each body with the schema declared here.
- */
 export const agentRouteSchemas: SchemaRegistry = z.registry();
 const named = <T extends z.ZodType>(schema: T, id: string, description: string): T => {
   agentRouteSchemas.add(schema, { id, description });
@@ -42,11 +38,9 @@ for (const schema of [agentRecord, agentWorktree, agentActivity, agentNotice])
 for (const schema of [approval, approvalOption, conversationEvent])
   reuse(agentRouteSchemas, conversationSchemas, schema);
 
-/** A route about one agent: its id in the path. */
 export const agentPath = z.object({ id: agentId }).strict();
 
 const refuse = (status: number, code: string, when: string): Refusal => ({ status, code, when });
-/** The refusals of several steps a route takes, each once. */
 const all = (...lists: (Refusal | readonly Refusal[])[]): Refusal[] => {
   const kept = new Map<string, Refusal>();
   for (const each of lists.flat())
@@ -57,8 +51,6 @@ const all = (...lists: (Refusal | readonly Refusal[])[]): Refusal[] => {
 const agentNotFound = refuse(404, 'agent_not_found', 'No agent on this machine has that id');
 const agentNotRunning = refuse(409, 'agent_not_running', "It isn't running");
 const agentBusy = refuse(409, 'agent_busy', 'Its turn is running');
-
-// Making and running agents.
 
 const agentName = z
   .string()
@@ -85,7 +77,6 @@ export const worktreeRequest = named(
   'The worktree an agent works in: where it starts (by default the current branch), its branch (by default `murmello/<the agent’s name>`), what happens when it finishes a turn, and how its work lands.',
 );
 
-/** A terminal agent's program and its arguments, as it is run: the program first, by name or full path. */
 const agentCommand = z
   .array(z.string().refine((word) => !word.includes('\0')))
   .min(1)
@@ -268,8 +259,6 @@ export const inbox = named(
   'What waits for the person, the longest waiting first. An agent has an item for each thing of its own that waits.',
 );
 
-// Live: the conversation, terminals and ports.
-
 const conversationCloses = {
   1000: 'The conversation ended: after a refusal it names, or the agent ended',
   4403: 'The caller may no longer read here: another computer’s, once this machine’s level is lowered to `off`',
@@ -279,7 +268,6 @@ const conversationCloses = {
   4404: 'No agent on this machine has that id',
 };
 
-/** A page of the conversation's log: after an event, before one, or the latest. */
 const conversationEventsQuery = z
   .object({
     since: z.coerce.number().int().min(0).optional().describe('The events numbered after this one, the oldest first'),
@@ -306,8 +294,6 @@ export const conversationEvents = named(
   'ConversationEvents',
   "A page of an agent's conversation log.",
 );
-
-// Messages: to an agent from anyone, and from one agent to another along its board's lines.
 
 export const messageText = z.string().min(1).max(100_000);
 export const messageWhen = z
@@ -371,9 +357,7 @@ const peerList = named(
   'The agents on its board an agent may send a message to, in the order they were made; ended ones left out.',
 );
 
-/** A shell's place in a terminal route's path: `shell`, `shell-2`, `shell-3` … */
 const terminalPath = z.object({ id: agentId, name: z.string().regex(terminalNamePattern) }).strict();
-/** The terminal's query, each value as text. A value the engine can't read is its default, never refused. */
 const terminalQuery = z
   .object({
     cols: z.string().optional().describe('Its width, 1 to 1000; 80 otherwise'),
@@ -517,8 +501,6 @@ const portStreamServerMessage = named(
   "Connected to the port, or couldn't be; the connection closes after a refusal.",
 );
 
-// Work: files.
-
 const filesCursor = z
   .string()
   .regex(/^o:\d{1,7}$/)
@@ -543,7 +525,6 @@ const filesSearchQuery = z
   })
   .strict();
 const filesPathQuery = z.object({ path: filesPath }).strict();
-/** The most a file written takes, in bytes. */
 export const fileWriteLimit = 20 * 1024 * 1024;
 const filesWriteQuery = z
   .object({
@@ -646,8 +627,6 @@ const filesWriting = [
   notFolder,
   refuse(409, 'files_exists', 'Something there has that name already'),
 ];
-
-// Work: git.
 
 const repoPath = z
   .string()
@@ -1084,8 +1063,6 @@ const joining = [
   refuse(409, 'git_conflicts', 'It stopped at a conflict, and was undone'),
   changesInTheWay,
 ];
-
-// Work: the worktree.
 
 const worktreeMethod = z.enum(['merge', 'squash']);
 const worktreeChoice = named(

@@ -1,6 +1,3 @@
-//! An agent's repositories and git (`/v1/agents/{id}/repositories`, `/v1/agents/{id}/git/...`): read at any time; written
-//! (a branch switched, started, renamed, deleted, merged or rebased; a file put back; a commit) only between its turns.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -78,12 +75,10 @@ impl From<Failed> for Refusal {
     }
 }
 
-/// A repository's folder, relative to the agent's: 1 to 4096 bytes, no NUL.
 fn repository(path: &str) -> Result<&str, Refusal> {
     if path.is_empty() || path.len() > 4096 || path.contains('\0') { Err(INVALID_REQUEST) } else { Ok(path) }
 }
 
-/// A branch's name as the contract takes it: letters, digits and `._/-`, never a leading `-` nor `..`.
 fn branch_name(name: &str) -> Result<&str, Refusal> {
     let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/-".contains(&b));
     if (1..=200).contains(&name.len()) && plain && !name.starts_with('-') && !name.contains("..") {
@@ -98,16 +93,12 @@ fn folder(engine: &Engine, id: &str, writing: bool) -> Result<PathBuf, Refusal> 
     Ok(workplace(&agent))
 }
 
-/// The agent asked of, for what is told from more than its folder: its changes' usual base, from the pull request
-/// known for it and from where its worktree started, and its turn's changes, from the mark it keeps.
 fn whose(engine: &Engine, id: &str, writing: bool) -> Result<git::Whose, Refusal> {
     let agent = if writing { idle_agent(engine, id)? } else { agent_of(engine, id)? };
     let data = drivers::folder(engine, id);
     let started = match agent.worktree.as_ref().map(|worktree| &worktree.base) {
         Some(WorktreeBase::Branch { branch }) => format!("branch:{branch}"),
         Some(WorktreeBase::Named(BaseWord::Default)) => "default".to_owned(),
-        // Started from the branch the folder was on then: its record doesn't name it, what the engine keeps beside
-        // the worktree does (none when the folder was on no branch).
         Some(WorktreeBase::Named(BaseWord::Current)) => {
             let landing = Kept::read(&data.join("worktree.json")).and_then(|kept| kept.base);
             landing.map(|branch| format!("branch:{branch}")).unwrap_or_default()
@@ -204,7 +195,6 @@ struct RevertRequest {
 
 async fn repositories(State(engine): Shared, Param(id): Param<String>) -> Answer {
     let folder = folder(&engine, &id, false)?;
-    // A folder that isn't there, or holds no repository, has none.
     let found = git::repositories(&folder).await.unwrap_or_default();
     ok(StatusCode::OK, json!({ "repositories": found }))
 }
@@ -252,7 +242,6 @@ async fn changes(State(engine): Shared, Param(id): Param<String>, Params(query):
         |sha: &str| sha.is_empty() || ((7..=40).contains(&sha.len()) && sha.bytes().all(|b| b.is_ascii_hexdigit()));
     let commit = query.commit.as_deref().unwrap_or("");
     let since = query.since.as_deref().unwrap_or("");
-    // A run is named by its newest commit and its oldest: `since` alone names nothing.
     if !plain(commit) || !plain(since) || (commit.is_empty() && !since.is_empty()) {
         return Err(INVALID_REQUEST);
     }
@@ -262,7 +251,6 @@ async fn changes(State(engine): Shared, Param(id): Param<String>, Params(query):
         Some(_) => Err(INVALID_REQUEST),
     };
     let (uncommitted, turn) = (flag(query.uncommitted.as_deref())?, flag(query.turn.as_deref())?);
-    // A turn's changes are one view of their own: no commit's, and not only what isn't committed.
     if turn && (uncommitted || !commit.is_empty()) {
         return Err(INVALID_REQUEST);
     }
@@ -334,7 +322,6 @@ struct WorktreeQuery {
 struct RemoveWorktreeQuery {
     repository: String,
     path: String,
-    /// What becomes of what it holds uncommitted: `commit` (with `message`) or `discard`; refused when absent.
     uncommitted: Option<String>,
     message: Option<String>,
 }
@@ -352,8 +339,6 @@ struct PullRequestRequest {
     draft: bool,
 }
 
-/// A fetch or a push leaves the agent's files as they are, so either may be asked mid-turn; a pull changes them, so it
-/// waits for the turn's end.
 async fn remote(engine: &Engine, id: &str, repo: &str, op: &str, writing: bool) -> Answer {
     let folder = folder(engine, id, writing)?;
     let found = git::remote(&folder, repository(repo)?, op).await?;
@@ -372,7 +357,6 @@ async fn push(State(engine): Shared, Param(id): Param<String>, Body(body): Body<
     remote(&engine, &id, &body.repository, "push", false).await
 }
 
-/// Every agent's places: where it works by its record, and where its session is now when that is elsewhere.
 fn places(engine: &Engine) -> Vec<(Inside, Vec<PathBuf>)> {
     let agents = engine.store.agents().into_iter();
     let placed = agents.map(|agent| {
@@ -383,8 +367,6 @@ fn places(engine: &Engine) -> Vec<(Inside, Vec<PathBuf>)> {
     placed.collect()
 }
 
-/// A repository's worktrees answered, each with the agents that work in it: those with a place in it, in the deepest
-/// worktree where one lies in another.
 fn listed(engine: &Engine, mut found: Vec<Worktree>) -> Answer {
     let folders: Vec<PathBuf> = found.iter().map(|each| git::real(each.path())).collect();
     for (agent, at) in places(engine) {
@@ -401,7 +383,6 @@ async fn worktrees(State(engine): Shared, Param(id): Param<String>, Params(query
     listed(&engine, found)
 }
 
-/// Another worktree of the agent's repository, which its own folder doesn't move into: asked at any time.
 async fn add_worktree(State(engine): Shared, Param(id): Param<String>, Body(body): Body<AddWorktreeRequest>) -> Answer {
     let folder = folder(&engine, &id, false)?;
     let from = body.from.as_deref().map(branch_name).transpose()?.unwrap_or("");
@@ -409,8 +390,6 @@ async fn add_worktree(State(engine): Shared, Param(id): Param<String>, Body(body
     listed(&engine, found)
 }
 
-/// A worktree an agent that hasn't ended works in stays: its folder would go from under it. One whose agents have all
-/// ended may go.
 async fn remove_worktree(
     State(engine): Shared,
     Param(id): Param<String>,
@@ -486,14 +465,12 @@ struct PullRequestQuery {
     number: Option<String>,
 }
 
-/// A pull request's number as a query gives it: digits, from 1 up.
 fn pull_request_number(asked: Option<&str>) -> Result<Option<u64>, Refusal> {
     let Some(asked) = asked else { return Ok(None) };
     let digits = (1..=10).contains(&asked.len()) && asked.bytes().all(|b| b.is_ascii_digit());
     asked.parse().ok().filter(|number| digits && *number > 0).map(Some).ok_or(INVALID_REQUEST)
 }
 
-/// A pull request as the routes answer it: the one shown, the others of its branch, and what its merge started.
 fn shown(found: git::PullRequests) -> Answer {
     let branch = Some(found.branch).filter(|branch| !branch.is_empty());
     ok(
@@ -508,9 +485,6 @@ fn shown(found: git::PullRequests) -> Answer {
     )
 }
 
-/// A pull request of the agent's repository: the one asked by number, else the one of the branch it is on. Its state,
-/// checks, reviews and comments as the GitHub CLI says them (only the fields asked of it), the others asked from its
-/// branch, and the workflow runs its merge started; null when the branch has none.
 async fn current_pull_request(
     State(engine): Shared,
     Param(id): Param<String>,

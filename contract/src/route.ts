@@ -1,21 +1,9 @@
 import { z } from 'zod';
 
-/**
- * How a route of the engine's API is declared. The OpenAPI document is written from these declarations
- * (`scripts/write.ts`), the engine is held to them, and clients are generated from the document. A declaration says
- * only what crosses the wire, so any engine that keeps it serves any app built on it.
- *
- * Paths are written as OpenAPI writes them, `/v1/agents/{id}`. Bodies and answers are zod schemas named in a registry,
- * so each becomes a schema of its own in the document, and a generated client has a type by that name. What the engine
- * sends leaves room for fields added later (an app ignores what it doesn't know); what an app sends doesn't (a body is
- * strict, and the engine refuses a field it doesn't know).
- */
 export type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** A refusal, as every route answers one: `{ error: code }` with its HTTP status, and when it is answered. */
 export type Refusal = { status: number; code: string; when: string };
 
-/** The refusals any route may answer, declared once rather than on each. */
 export const everyRouteRefusals: readonly Refusal[] = [
   {
     status: 400,
@@ -32,15 +20,10 @@ export const everyRouteRefusals: readonly Refusal[] = [
   { status: 500, code: 'internal_error', when: 'The engine failed in a way it has no code for' },
 ];
 
-/** A body that isn't JSON: bytes of a content type. */
 export type Raw = { raw: string };
 
 export const isRaw = (body: unknown): body is Raw => typeof body === 'object' && body !== null && 'raw' in body;
 
-/**
- * Messages declared in another of the contract's documents: the document refers to them there (`ref`, a JSON Pointer
- * into that document), and a client checks them with the same schema.
- */
 export type External = { ref: string; schema: z.ZodType };
 
 export const external = (ref: string, schema: z.ZodType): External => ({ ref, schema });
@@ -48,49 +31,31 @@ export const external = (ref: string, schema: z.ZodType): External => ({ ref, sc
 const isExternal = (messages: unknown): messages is External =>
   typeof messages === 'object' && messages !== null && 'ref' in messages && 'schema' in messages;
 
-/**
- * What a WebSocket route's connection carries: what each side sends as JSON, one object per text frame, what binary
- * frames carry (when the connection has any), and how it ends.
- */
 export type Socket = {
   app: z.ZodType | External;
   server: z.ZodType | External;
-  /**
-   * Messages the engine sends only to an app that asked for them, each under the query parameter that asks. An app
-   * that doesn't name the parameter is never sent one, so a message added here later breaks no app built before it.
-   */
   asked?: Record<string, z.ZodType>;
-  /** What binary frames carry, both ways; absent when the connection has none. */
   binary?: string;
-  /** Each close code the engine may end the connection with, and what it means for the app. */
   closes: Record<number, string>;
 };
 
 export type Route = {
-  /** A stable name for the operation: a generated client's method name. Never reused for another operation. */
   operation: string;
   method: Method;
   path: string;
-  /** The part of the API it belongs to: a tag in the document, a section in its docs. */
   group: string;
   summary: string;
   description?: string;
   params?: z.ZodObject;
   query?: z.ZodObject;
   body?: z.ZodType | Raw;
-  /** The body may be left out entirely (an empty POST), as well as sent. */
   bodyOptional?: boolean;
-  /** Each success status and its answer; null for one with no body (204), bytes for one that isn't JSON. */
   answers: Partial<Record<200 | 201 | 202 | 204, z.ZodType | Raw | null>>;
-  /** Refusals beyond `everyRouteRefusals`. */
   refusals: readonly Refusal[];
-  /** Answers 304 with no body to a request whose If-None-Match names the answer's current ETag. */
   conditional?: boolean;
-  /** A WebSocket: the request upgrades, and `socket` says what the connection carries. */
   socket?: Socket;
 };
 
-/** Checks what a type can't about a route's declaration, and returns it. */
 export function route(declared: Route): Route {
   const fail = (why: string) => {
     throw new Error(`${declared.operation}: ${why}`);
@@ -109,19 +74,13 @@ export function route(declared: Route): Route {
   return declared;
 }
 
-/** The registry a group of routes names its bodies and answers in; each name is a schema in the document. */
 export type SchemaRegistry = z.core.$ZodRegistry<{ id: string; description?: string; examples?: unknown[] }>;
 
-/** Names `schema` as `id` in `registry`, so the document holds it once and refers to it. */
 export const named = <T extends z.ZodType>(registry: SchemaRegistry, schema: T, id: string, description: string): T => {
   registry.add(schema, { id, description });
   return schema;
 };
 
-/**
- * Adds a schema declared in another registry to `registry` under the same name, so the document refers to it rather
- * than copying it.
- */
 export function reuse<T extends z.ZodType>(registry: SchemaRegistry, from: SchemaRegistry, schema: T): T {
   const meta = from.get(schema);
   if (!meta) throw new Error('reuse: the schema has no name in the registry it comes from');
@@ -129,7 +88,6 @@ export function reuse<T extends z.ZodType>(registry: SchemaRegistry, from: Schem
   return schema;
 }
 
-/** A JSON Schema object, as zod writes one. */
 type JsonSchema = Record<string, unknown>;
 
 function reference(registry: SchemaRegistry, schema: z.ZodType, what: string): JsonSchema {
@@ -203,11 +161,6 @@ function requestBody(declared: Route, registry: SchemaRegistry) {
   return { requestBody: { required: !declared.bodyOptional, content } };
 }
 
-/**
- * The routes as an OpenAPI 3.1 document. Its schemas are the registry's, as JSON Schema 2020-12 (OpenAPI 3.1's own);
- * a refusal's codes are listed with its status (`x-codes`), and a WebSocket route says what its connection carries
- * (`x-websocket`: its `asked` messages are sent only to an app whose request named the query parameter they are under).
- */
 export function openApiDocument(
   info: { title: string; description: string; version: string },
   routes: readonly Route[],

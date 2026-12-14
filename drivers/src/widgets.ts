@@ -1,11 +1,3 @@
-/**
- * Widgets: a drawing the coding agent shows the person inline in the conversation (`show_widget`), an SVG or a piece
- * of HTML that the app draws in a sealed frame beside the agent's words, styled by the app's own colours. A companion
- * tool (`widget_guide`) gives the agent the app's look before it draws. The drawing arrives with the tool call itself
- * (its `input`), so nothing is stored apart from the conversation.
- */
-
-/** The largest drawing a call may carry; the conversation keeps a widget's input up to this. */
 export const widgetBytes = 256 * 1024;
 
 export const widgetToolText = {
@@ -13,7 +5,6 @@ export const widgetToolText = {
   guide: `Gives the rules and the look for show_widget's visuals: colours, type, layout, what a widget may load and do. Read it before your first widget in a conversation.`,
 };
 
-/** What `widget_guide` answers: Murmello's look, as an agent needs it to draw something that belongs. */
 export const widgetGuide = `# Widgets in Murmello
 
 A widget is drawn inline in the conversation, in a sealed frame as wide as the conversation (about 640px, narrower on

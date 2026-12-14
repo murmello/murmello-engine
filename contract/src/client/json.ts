@@ -1,5 +1,3 @@
-/** Reading what the engine sent, which is JSON of any shape until read: a field that isn't what it should be is absent. */
-
 export type Json = Record<string, unknown>;
 
 export const record = (value: unknown): Json | undefined =>

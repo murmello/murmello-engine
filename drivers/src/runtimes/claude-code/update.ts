@@ -7,16 +7,8 @@ import type { Updated } from '../../runtime.js';
 import { check } from './check.js';
 import { copyIn, sdkPackage } from './copy.js';
 
-/**
- * A newer release of Claude Code, taken only if it still works with this driver. The release is fetched whole (the
- * Agent SDK and the program made for it) from the npm registry into a folder of its own beside the others, checked
- * there (`check.ts`), and said to the engine, which then runs it for the sessions that start from then on. One that
- * fails its check is removed and said as held: the copy in use stays, until a Murmello whose driver takes it.
- */
-
 const run = promisify(execFile);
 
-/** The parts of a version, for comparing. */
 const parts = (version: string) => version.split('.').map((part) => Number.parseInt(part, 10) || 0);
 function newer(version: string, than: string) {
   const [a, b] = [parts(version), parts(than)];
@@ -25,16 +17,11 @@ function newer(version: string, than: string) {
   return false;
 }
 
-/** npm: the one beside the Node that runs this, else the person's own. */
 function npm() {
   const beside = join(dirname(process.execPath), process.platform === 'win32' ? 'npm.cmd' : 'npm');
   return existsSync(beside) ? beside : 'npm';
 }
 
-/**
- * `folder`: where the copies are kept, one folder a version. `have`: the version in use. `skip`: a version held
- * before, left alone. `drives`: the first release of each major this driver speaks.
- */
 export async function update(
   given: { folder: string; have: string; skip?: string; drivers: string },
   drives: string[],
@@ -42,7 +29,6 @@ export async function update(
   const asked = await run(npm(), ['view', `${sdkPackage}@latest`, 'version', 'claudeCodeVersion', '--json'], {
     timeout: 60_000,
   });
-  // One release's fields: an object, which some npm releases put in a list.
   const said = JSON.parse(asked.stdout) as unknown;
   const latest = ((Array.isArray(said) ? said[0] : said) ?? {}) as { version?: unknown; claudeCodeVersion?: unknown };
   if (typeof latest.version !== 'string' || typeof latest.claudeCodeVersion !== 'string')
@@ -58,7 +44,6 @@ export async function update(
   try {
     await run(
       npm(),
-      // No scripts of the release's are run: the packages are only unpacked.
       [
         'install',
         '--prefix',

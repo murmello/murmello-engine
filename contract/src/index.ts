@@ -15,8 +15,6 @@ export * from './route.ts';
 export * from './version.ts';
 export * from './workspace-routes.ts';
 
-/** Every route the engine serves, in the order the document lists their groups. */
 export const routes = [...engineRoutes, ...agentRoutes, ...profileRoutes, ...workspaceRoutes, ...boardRoutes];
 
-/** The registry every route's bodies and answers are named in. */
 export const routeSchemas = agentRouteSchemas;

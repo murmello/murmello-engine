@@ -1,9 +1,3 @@
-//! The shells beside an agent: listed, opened over a WebSocket (relayed to the terminal's holder), read as text or
-//! as the commands run in them, and closed. A terminal named in a path is opened in the agent's folder (its worktree
-//! when it has one) the first time.
-//! A terminal agent's program is one more of them, `agent` (`terminal_agents`): listed, attached to and read like the
-//! others, but never opened here and never closed here, since starting and ending the agent are what do either.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -27,7 +21,6 @@ use crate::{ids, terminal_agents, terminals};
 const AGENT_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "agent_not_found");
 const TERMINAL_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "terminal_not_found");
 const TERMINAL_IS_AGENT: Refusal = Refusal(StatusCode::CONFLICT, "terminal_is_agent");
-/// The WebSocket close code for an agent this engine doesn't have.
 const NO_SUCH_AGENT: u16 = 4404;
 
 pub fn routes() -> Router<Arc<Engine>> {
@@ -38,7 +31,6 @@ pub fn routes() -> Router<Arc<Engine>> {
         .route("/v1/agents/{id}/terminals/{name}/commands", get(commands))
 }
 
-/// `shell`, `shell-2`, `shell-3` …, and a terminal agent's `agent`.
 fn is_name(name: &str) -> bool {
     name == "shell"
         || name == terminal_agents::NAME
@@ -54,7 +46,6 @@ fn agent_of(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
     engine.store.agent(id).ok_or(AGENT_NOT_FOUND)
 }
 
-/// Where an agent's shells start: its worktree, else its folder.
 fn folder_of(agent: &AgentRecord) -> PathBuf {
     agent.worktree.as_ref().map_or_else(|| PathBuf::from(&agent.folder), |worktree| PathBuf::from(&worktree.path))
 }
@@ -143,7 +134,6 @@ struct OpenQuery {
     status: Option<String>,
 }
 
-/// A size as the query says it: 1 to 1000, else the default.
 fn size(text: Option<&str>, default: u16) -> u16 {
     text.and_then(|text| text.parse::<u16>().ok()).filter(|n| (1..=1000).contains(n)).unwrap_or(default)
 }
@@ -159,8 +149,6 @@ async fn open(
     let rows = size(query.rows.as_deref(), 24);
     let with_status = query.status.as_deref() == Some("1");
     let agent = if ids::is_agent(&id) && is_name(&name) { engine.store.agent(&id) } else { None };
-    // A terminal agent's program is attached to while it runs, and is never started here: refused before the upgrade
-    // when there is none.
     let program = if agent.is_some() && name == terminal_agents::NAME {
         match terminals::socket_of(&engine.terminals, &id, &name).await {
             Some(socket) => Some(socket),
@@ -199,7 +187,6 @@ struct Resize {
     rows: u16,
 }
 
-/// What a terminal's program says it is doing, as a `status` message, once it differs from what was last sent.
 fn status_message(folder: &Path, last: &mut Option<terminals::status::Statuses>) -> Option<String> {
     let now = terminals::status::Statuses::read(folder);
     if last.as_ref() == Some(&now) {
@@ -210,8 +197,6 @@ fn status_message(folder: &Path, last: &mut Option<terminals::status::Statuses>)
     Some(message)
 }
 
-/// An app's connection relayed to a terminal's holder until either side ends: the terminal's bytes in binary frames
-/// both ways, a resize as text, the shell's end as `exit`; or until the caller may no longer reach terminals.
 async fn relay(
     mut socket: WebSocket,
     caller: &Caller,

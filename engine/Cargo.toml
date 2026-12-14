@@ -13,7 +13,6 @@ dirs = "7.0.0"
 getrandom = "0.4.3"
 jiff = "1.1.0"
 libc = "0.2"
-# A folder's changes, as the system reports them: FSEvents on macOS, inotify on Linux.
 notify = "9.0.0"
 nix = { version = "0.32.0", features = ["signal", "term", "user", "process"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
@@ -33,7 +32,6 @@ pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
-# A write to the store that fails is the disk failing: the engine stops rather than answer from half a record.
 missing_panics_doc = "allow"
 
 [profile.release]

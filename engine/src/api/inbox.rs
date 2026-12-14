@@ -1,5 +1,3 @@
-//! What waits for the person on this computer (`GET /v1/inbox`), as `inbox.rs` gathers it.
-
 use std::sync::Arc;
 
 use axum::Router;

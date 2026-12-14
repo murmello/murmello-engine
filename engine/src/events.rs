@@ -1,13 +1,3 @@
-//! The engine's events (`GET /v1/events`): each record as it changes, and what happened to an agent (a turn started or
-//! ended, it waits for the person, it failed or ended), sent to every app connected. A slow app that falls behind is
-//! told `resync` and reads its lists again, rather than hold the others up.
-//!
-//! Each event has a sequence number and is kept in a journal in `engine.db`, so an app that was away is sent what it
-//! missed. A record's event is kept as a marker alone (its type and the record's id): on replay the record is read as
-//! it is now and sent once, at its latest marker's place, since only its newest copy matters. What happened to an
-//! agent is told from how its record changed, against what was last seen of it, and is kept whole; it also runs the
-//! person's hooks (`hooks`).
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -34,7 +24,6 @@ pub enum Event {
 }
 
 impl Event {
-    /// Its type and the id of the record it is about: its marker in the journal.
     fn marker(&self) -> (&'static str, &str) {
         match self {
             Event::Agent { agent } => ("agent", &agent.id),
@@ -45,21 +34,17 @@ impl Event {
     }
 }
 
-/// What happened to an agent, as its events are typed: the only ones a hook runs on.
 pub const LIFECYCLE: [&str; 5] =
     ["agent.turn.started", "agent.turn.ended", "agent.waiting", "agent.failed", "agent.ended"];
 
-/// An event as it is sent: its sequence number and its frame, `seq` included.
 #[derive(Clone, Debug)]
 pub struct Said {
     pub seq: u64,
     pub frame: Arc<Value>,
 }
 
-/// How many events a connection may fall behind before it is told to read its lists again.
 const KEPT: usize = 256;
 
-/// What was last seen of an agent: what its next record is compared with.
 struct Seen {
     state: AgentState,
     approval: Option<String>,
@@ -79,7 +64,6 @@ impl Seen {
 struct Shared {
     sender: broadcast::Sender<Said>,
     journal: Store,
-    /// Held while an event is kept and sent, so events go out in the order of their sequence numbers.
     seen: Mutex<HashMap<String, Seen>>,
     hooks: Hooks,
 }
@@ -90,15 +74,12 @@ pub struct Events {
 }
 
 impl Default for Events {
-    /// Events journaled in memory, with hooks kept in memory alone: an engine with no data folder.
     fn default() -> Self {
         Events::with(Store::memory().expect("a store in memory"), Hooks::default())
     }
 }
 
 impl Events {
-    /// The events of the engine whose data is in `data`: the journal in its `engine.db` (a connection of its own),
-    /// and its hooks. What was last seen of each agent is its record now, so a restart announces nothing.
     pub fn open(data: &Path) -> Result<Events, String> {
         Ok(Events::with(Store::open(data)?, Hooks::open(data)))
     }
@@ -139,7 +120,6 @@ impl Events {
         }
     }
 
-    /// Sends a frame with its sequence number. No app connected is not a failure: the next one reads the journal.
     fn say(&self, seq: u64, mut frame: Value) -> Said {
         frame["seq"] = json!(seq);
         let said = Said { seq, frame: Arc::new(frame) };
@@ -155,19 +135,14 @@ impl Events {
         self.send(Event::Board { board: Box::new(board.clone()) });
     }
 
-    /// The events from now on. A connection subscribes before it reads the journal, so it misses none between.
     pub fn subscribe(&self) -> broadcast::Receiver<Said> {
         self.shared.sender.subscribe()
     }
 
-    /// The latest sequence number given, 0 before the first.
     pub fn latest(&self) -> u64 {
         self.shared.journal.journal_bounds().1
     }
 
-    /// The events after `since`, up to `until`, as an app that saw `since` last is sent them: each record once, as it
-    /// is now, at its latest marker's place, and one since removed not at all (its `removed` event follows). None when
-    /// the journal no longer holds them all, or `since` is beyond `until` (the engine's data was replaced).
     pub fn replay(&self, since: u64, until: u64) -> Option<Vec<Value>> {
         if since > until {
             return None;
@@ -202,7 +177,6 @@ impl Events {
         Some(frames)
     }
 
-    /// A marker's event, with its record as it is now: none when the record is gone.
     fn record(&self, kind: &str, id: &str) -> Option<Value> {
         let event = match kind {
             "agent" => Event::Agent { agent: Box::new(self.shared.journal.agent(id)?) },
@@ -218,7 +192,6 @@ impl Events {
     }
 }
 
-/// What happened to an agent, told from its record now and what was last seen of it (none for a new agent).
 fn happened(before: Option<&Seen>, agent: &AgentRecord, at: &str) -> Vec<Value> {
     let was = before.map_or(AgentState::Created, |seen| seen.state);
     let mut out = Vec::new();

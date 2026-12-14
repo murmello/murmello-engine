@@ -1,12 +1,5 @@
 import { type EngineAccess, engineUrl } from './shells.js';
 
-/**
- * The other agents on this agent's board, as its coding agent reaches them: which it may message, and a message sent to
- * one, from the engine's own routes (`listPeers`, `sendAsAgent`). The board's lines are the person's permission, so the
- * engine decides who may be reached; nothing here is a runtime's. The engine's address is read at each call, and the
- * token is the agent's own (`shells.ts`), which reads this agent and sends as it.
- */
-
 async function call(access: EngineAccess, path: string, body?: unknown): Promise<unknown> {
   const url = await engineUrl(access);
   if (!url) throw new Error('the engine isn’t running');
@@ -25,7 +18,6 @@ async function call(access: EngineAccess, path: string, body?: unknown): Promise
   return said;
 }
 
-/** The engine's refusals, said so the coding agent knows what to do next. */
 const refusals: Record<string, string> = {
   no_line:
     'no line on your board lets you message that agent (the person draws the lines between agents). Use list_peers to see whom you can message.',
@@ -36,7 +28,6 @@ const refusals: Record<string, string> = {
 
 type Peer = { agent: string; name: string; handle: string; state: string; may: string[] };
 
-/** The words for an agent's state, as the coding agent is told them. */
 export const stateWords: Record<string, string> = {
   created: 'not started yet; a message starts it',
   starting: 'starting',
@@ -46,14 +37,12 @@ export const stateWords: Record<string, string> = {
   failed: 'failed to start; a message tries again',
 };
 
-/** The agents this one may message, said as a short text for the coding agent. */
 export async function listPeers(access: EngineAccess): Promise<string> {
   const { peers } = (await call(access, '/peers')) as { peers: Peer[] };
   if (!peers.length) return 'There is no agent you can message: no line on your board leads from you to another agent.';
   return peers.map((peer) => `${peer.handle}: ${peer.name} — ${stateWords[peer.state] ?? peer.state}`).join('\n');
 }
 
-/** What became of a message sent, as the coding agent is told it. */
 export const deliveryWords: Record<string, string> = {
   turn: 'It was idle, and started working on your message.',
   handed: 'It is working, and was handed your message to read at its next step.',
@@ -61,7 +50,6 @@ export const deliveryWords: Record<string, string> = {
   duplicate: 'It already had this message.',
 };
 
-/** A message to another agent on the board, by its handle or id; `idle` waits for it to be idle. */
 export async function sendMessage(access: EngineAccess, to: string, text: string, idle: boolean): Promise<string> {
   const { delivery } = (await call(access, '/send', { to, text, ...(idle ? { when: 'idle' } : {}) })) as {
     delivery: string;

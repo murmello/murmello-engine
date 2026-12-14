@@ -1,7 +1,3 @@
-//! What waits for the person: each agent's approval or question (as its conversation says it, kept as the engine
-//! follows it), and each of its shells whose program says it can't go on without them (the Program Status Protocol's
-//! `blocked`). A watcher reads the shells' statuses every couple of seconds and keeps each agent's `waitingTerminals`.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +15,6 @@ fn blocked(status: &terminals::status::Statuses) -> Option<Value> {
     (value["state"] == "blocked").then_some(value)
 }
 
-/// The agent's terminals whose program says it is blocked now, each waiting since it was first seen to be.
 pub fn waiting_now(agent: &AgentRecord, found: &[terminals::Found]) -> Vec<WaitingTerminal> {
     found
         .iter()
@@ -35,8 +30,6 @@ pub fn waiting_now(agent: &AgentRecord, found: &[terminals::Found]) -> Vec<Waiti
         .collect()
 }
 
-/// Keeps every agent's `waitingTerminals` as its shells' programs say, for as long as the engine runs. A terminal
-/// agent's are kept by its own watcher (`terminal_agents`), with the rest of its record.
 pub fn watch(engine: Arc<Engine>) {
     tokio::spawn(async move {
         loop {
@@ -64,7 +57,6 @@ pub fn watch(engine: Arc<Engine>) {
     });
 }
 
-/// Everything waiting, the longest waiting first.
 pub async fn items(engine: &Engine) -> Vec<Value> {
     let mut items: Vec<(String, Value)> = Vec::new();
     let approvals = engine.approvals.lock().map(|held| held.clone()).unwrap_or_default();

@@ -1,6 +1,3 @@
-//! An agent's files (`/v1/agents/{id}/files/...`), as `files.rs` reads and writes them, and a file added to a message
-//! (`/v1/agents/{id}/attachments`).
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,9 +16,7 @@ use super::{Answer, Body, Engine, INVALID_REQUEST, Params, Refusal, Shared, agen
 use crate::drivers::workplace;
 use crate::files::{self, Refused};
 
-/// The most a file written or attached takes, in bytes.
 const WRITE_LIMIT: usize = 20 * 1024 * 1024;
-/// How much of a file is read at a time as it is sent.
 const SENT_AT_ONCE: u64 = 64 * 1024;
 
 pub fn routes() -> Router<Arc<Engine>> {
@@ -51,7 +46,6 @@ impl From<Refused> for Refusal {
     }
 }
 
-/// Blocking filesystem work, off the engine's threads.
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Refusal> {
     tokio::task::spawn_blocking(work).await.map_err(|_| Refused::Unavailable.into())
 }
@@ -60,7 +54,6 @@ fn root(engine: &Engine, id: &str) -> Result<PathBuf, Refusal> {
     Ok(workplace(&agent_of(engine, id)?))
 }
 
-/// `o:<offset>`, the last page's `next`.
 fn offset(cursor: Option<&str>) -> Result<usize, Refusal> {
     let Some(cursor) = cursor else { return Ok(0) };
     let digits = cursor.strip_prefix("o:").filter(|digits| (1..=7).contains(&digits.len()));
@@ -136,8 +129,6 @@ async fn preview(State(engine): Shared, Param(id): Param<String>, Params(query):
     ok(StatusCode::OK, shown)
 }
 
-/// A file's bytes as they are, sent as they are read, so a large one is never held whole. No more than the size said
-/// at the start is sent, though the file grows meanwhile.
 async fn read(State(engine): Shared, Param(id): Param<String>, Params(query): Params<PathQuery>) -> Answer {
     let root = root(&engine, &id)?;
     let rel = files::checked_path(&query.path, false)?;
@@ -189,8 +180,6 @@ async fn make_folder(State(engine): Shared, Param(id): Param<String>, Body(body)
     ok(StatusCode::CREATED, json!({ "path": made }))
 }
 
-/// A file added to a message: kept in the agent's own folder of the engine's data, under a name of its own, where the
-/// agent can read it; the answer says where.
 async fn attach(
     State(engine): Shared,
     Param(id): Param<String>,

@@ -8,18 +8,11 @@ import { connect, Failure, failure, findAgent, makeAgent } from './engine.ts';
 import { conversationText, doing, waitsFor } from './text.ts';
 import { untils, waitFor } from './wait.ts';
 
-/**
- * `murmello mcp`: the engine's agents to an MCP client, on stdio. The engine is found as each tool is called (and kept
- * once found), so a server started before the engine still serves, and a tool says when there is none. Every tool
- * answers text: JSON for lists, a conversation as lines.
- */
-
 const json = (value: unknown): CallToolResult => ({
   content: [{ type: 'text', text: JSON.stringify(value, null, 2) }],
 });
 const said = (text: string): CallToolResult => ({ content: [{ type: 'text', text }] });
 
-/** A refusal, or no engine, as a tool's error: its code and what it means, for the model to act on. */
 function refused(error: unknown): CallToolResult {
   let text: string;
   try {
@@ -43,9 +36,6 @@ export function server(): McpServer {
     return found;
   };
   const server = new McpServer({ name: 'murmello', version: packageJson.version });
-
-  // The tools. None answers an approval or a question, on purpose: a coding agent connected here must never be able to
-  // approve what another agent asks the person. Those stay with the person (the app, or the agent's own conversation).
 
   server.registerTool(
     'list_agents',
@@ -244,7 +234,6 @@ export function server(): McpServer {
   return server;
 }
 
-/** Serves on stdio until the client closes it. */
 export async function serve(): Promise<void> {
   serveStdio(server, { onerror: (error) => process.stderr.write(`murmello mcp: ${error.message}\n`) });
 }

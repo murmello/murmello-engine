@@ -1,6 +1,3 @@
-//! The profiles agents are made on (`profiles`): listed with the person's own first, made empty or from another,
-//! renamed, removed, and signed in and out with Claude Code's own sign-in.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -19,13 +16,10 @@ use crate::profiles::{self, OWN, Place, RUNTIME, WORKSPACE};
 use crate::{ids, runtimes};
 
 pub(super) const PROFILE_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "profile_not_found");
-/// The person's own settings folder is theirs: nothing here renames or removes it.
 const PROFILE_IS_OWN: Refusal = Refusal(StatusCode::CONFLICT, "profile_is_own");
-/// The Workspace agent's profile is the engine's own: nothing here renames or removes it either.
 const PROFILE_IS_WORKSPACE: Refusal = Refusal(StatusCode::CONFLICT, "profile_is_workspace");
 const RUNTIME_MISSING: Refusal = Refusal(StatusCode::CONFLICT, "runtime_missing");
 
-/// What the person's own is listed as.
 const OWN_NAME: &str = "Your Claude Code";
 
 pub fn routes() -> Router<Arc<Engine>> {
@@ -37,7 +31,6 @@ pub fn routes() -> Router<Arc<Engine>> {
         .route("/v1/profiles/{id}/sign-out", post(sign_out))
 }
 
-/// A profile as it is listed: one the engine keeps, or the person's own (no record).
 struct Listed {
     profile: Option<Profile>,
     place: Place,
@@ -53,7 +46,6 @@ impl Listed {
     }
 }
 
-/// The profile a path or a request names, or `profile_not_found`.
 async fn found(engine: &Engine, id: &str) -> Result<Listed, Refusal> {
     if id == OWN {
         return Ok(Listed { profile: None, place: profiles::own().await.ok_or(PROFILE_NOT_FOUND)? });
@@ -65,19 +57,15 @@ async fn found(engine: &Engine, id: &str) -> Result<Listed, Refusal> {
     Ok(Listed { place: profiles::place(&engine.data, id), profile: Some(profile) })
 }
 
-/// Claude Code's own program, which says who a folder is signed in as and signs it in; none where it isn't installed.
 async fn program() -> Option<PathBuf> {
     let runtime = runtimes::get(&RuntimeType::new(RUNTIME)?).await?;
     runtime.program.clone().filter(|_| runtime.usable())
 }
 
-/// Whether an agent is on the profile of this id: one made on none is on the person's own.
 fn on(agent: &AgentRecord, id: &str) -> bool {
     agent.runtime.kind.as_str() == RUNTIME && agent.profile.as_deref().unwrap_or(OWN) == id
 }
 
-/// A profile as an app shows it: its record, who it is signed in as, what it holds, how many agents are on it, and
-/// the sign-in under way for it.
 async fn shown(engine: &Engine, program: Option<&PathBuf>, listed: Listed) -> Value {
     let account = match program {
         Some(program) => profiles::account(program, &listed.place, listed.own()).await,
@@ -106,7 +94,6 @@ async fn list(State(engine): Shared) -> Answer {
     if let Some(place) = profiles::own().await {
         listed.push(Listed { profile: None, place });
     }
-    // The Workspace agent's before the ones the person made.
     let mut kept = engine.store.profiles();
     kept.sort_by_key(|profile| profile.id != WORKSPACE);
     for profile in kept {
@@ -126,7 +113,6 @@ async fn read(State(engine): Shared, Path(id): Path<String>) -> Answer {
 #[serde(deny_unknown_fields)]
 struct CreateRequest {
     name: String,
-    /// The profile it starts as a copy of (`own` for the person's own); absent for an empty one.
     from: Option<String>,
 }
 
@@ -141,7 +127,6 @@ async fn create(State(engine): Shared, Body(request): Body<CreateRequest>) -> An
     let folder = place.clone();
     let made = tokio::task::spawn_blocking(move || profiles::make(&folder, from.as_ref())).await;
     if !matches!(made, Ok(Ok(()))) {
-        // What was copied before it failed is not a profile: nothing is left of it.
         let _ = tokio::fs::remove_dir_all(&place.directory).await;
         return Err(Refusal(StatusCode::CONFLICT, "profile_failed"));
     }
@@ -180,8 +165,6 @@ async fn rename(State(engine): Shared, Path(id): Path<String>, Body(request): Bo
     ok(StatusCode::OK, json!({ "profile": shown(&engine, program().await.as_ref(), listed).await }))
 }
 
-/// A profile removed with its folder: its settings, and the conversations of the agents that were on it. Refused
-/// while an agent is on it; signed out first, so nothing of its sign-in is left behind on the machine.
 async fn remove(State(engine): Shared, Path(id): Path<String>) -> Answer {
     let listed = found(&engine, &id).await?;
     if listed.own() {
@@ -202,7 +185,6 @@ async fn remove(State(engine): Shared, Path(id): Path<String>) -> Answer {
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// A sign-in started, or the one under way: answered with the address to open, none when Claude Code hasn't said it.
 async fn sign_in(State(engine): Shared, Path(id): Path<String>) -> Answer {
     let listed = found(&engine, &id).await?;
     let program = program().await.ok_or(RUNTIME_MISSING)?;
@@ -220,10 +202,8 @@ struct CodeRequest {
     code: String,
 }
 
-/// The most characters a sign-in's code has.
 const MOST_CODE: usize = 1024;
 
-/// The code the browser showed, where the browser is on another machine than this engine and couldn't hand it over.
 async fn sign_in_code(State(engine): Shared, Path(id): Path<String>, Body(request): Body<CodeRequest>) -> Answer {
     let listed = found(&engine, &id).await?;
     let code = request.code.trim();

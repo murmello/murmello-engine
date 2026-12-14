@@ -3,23 +3,12 @@ import { agentRouteSchemas } from './agent-routes.ts';
 import { ownProfile, profileId, recordRevision, runtimeType } from './agents.ts';
 import { type Refusal, type Route, route } from './route.ts';
 
-/**
- * Profiles: what agents are made on. A profile is a settings folder of a coding agent's own that the engine keeps: an
- * agent made on one reads its settings, instructions, skills, subagents, commands, plugins and MCP servers from that
- * folder, and keeps its conversations and its sign-in there. Only Claude Code has them (`claude-code`, whose settings
- * folder is its `CLAUDE_CONFIG_DIR`). The person's own settings folder is listed with them as `own`: what an agent
- * made on no profile is on, never made, renamed or removed through the engine.
- *
- * A sign-in belongs to its profile and is the coding agent's own to make and to keep: the engine starts it and passes
- * on the address to open, and never reads what it stores. A new profile is signed out, a copy included.
- */
 const named = <T extends z.ZodType>(schema: T, id: string, description: string): T => {
   agentRouteSchemas.add(schema, { id, description });
   return schema;
 };
 const refuse = (status: number, code: string, when: string): Refusal => ({ status, code, when });
 
-/** A profile's name: trimmed, then 1 to 80 characters, and no NUL. */
 const profileName = z
   .string()
   .trim()
@@ -28,7 +17,6 @@ const profileName = z
   })
   .refine((name) => !name.includes('\0'), { message: 'a profile name has no NUL' });
 
-/** A profile a path or a request names: one the engine keeps, or the person's own. */
 const anyProfileId = z.union([profileId, z.literal(ownProfile)]);
 const profilePath = z.object({ id: anyProfileId }).strict();
 

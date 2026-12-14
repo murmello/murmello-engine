@@ -1,7 +1,3 @@
-//! The ports an agent's processes listen on: everything its driver started (its coding agent and what that ran) and
-//! everything run in the shells beside it, found as the processes descended from the driver and from each shell, and
-//! their listening TCP sockets as `lsof` reports them.
-
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
@@ -19,7 +15,6 @@ fn pid_in(path: &Path) -> Option<u32> {
     std::fs::read_to_string(path).ok()?.trim().parse().ok().filter(|pid| *pid > 1)
 }
 
-/// The agent's own processes' roots: its driver, and each of its shells.
 fn roots(data: &Path, agent: &str) -> Vec<u32> {
     let mut found: Vec<u32> = pid_in(&data.join("agents").join(agent).join("driver.pid")).into_iter().collect();
     if let Ok(shells) = std::fs::read_dir(data.join("terminals").join(agent)) {
@@ -28,7 +23,6 @@ fn roots(data: &Path, agent: &str) -> Vec<u32> {
     found
 }
 
-/// Every process descended from the roots, the roots too.
 async fn descendants(roots: &[u32]) -> HashSet<u32> {
     let Ok(output) = Command::new("ps").args(["-A", "-o", "pid=,ppid="]).output().await else { return HashSet::new() };
     let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -50,7 +44,6 @@ async fn descendants(roots: &[u32]) -> HashSet<u32> {
     seen
 }
 
-/// The ports the agent's processes listen on, each once with the name of the process that holds it, by port.
 pub async fn list(data: &Path, agent: &str) -> Vec<Port> {
     let roots = roots(data, agent);
     if roots.is_empty() {

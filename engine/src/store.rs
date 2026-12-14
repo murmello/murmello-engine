@@ -1,7 +1,3 @@
-//! What the engine keeps on this computer's disk: `engine.db` in its data folder, SQLite. Each record is kept whole as
-//! JSON, beside the columns it is found and ordered by. Every write takes the next revision from one counter, so an app
-//! keeps the copy of a record with the greatest one whichever way it came (a list read, an event).
-
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 
@@ -16,7 +12,6 @@ pub struct Store {
     connection: Mutex<Connection>,
 }
 
-/// The schema, moved forward one step at a time: each entry runs once, in order, as `user_version` says.
 const MIGRATIONS: &[&str] = &[
     "
     CREATE TABLE revision (n INTEGER NOT NULL);
@@ -54,10 +49,8 @@ const MIGRATIONS: &[&str] = &[
 ",
 ];
 
-/// How many of the newest events the journal keeps.
 const JOURNAL_KEPT: i64 = 10_000;
 
-/// One event as the journal keeps it: a record's event as a marker (its body empty), any other whole.
 pub struct Kept {
     pub seq: u64,
     pub at: String,
@@ -90,7 +83,6 @@ impl Store {
                 .map_err(|error| error.to_string())?;
             transaction.commit().map_err(|error| error.to_string())?;
         }
-        // A token is kept only for an agent's driver: any other the store holds opens nothing, and is dropped.
         connection
             .execute("DELETE FROM token WHERE name <> ?1 OR agent IS NULL", [crate::tokens::DRIVER])
             .map_err(|error| error.to_string())?;
@@ -101,7 +93,6 @@ impl Store {
         self.connection.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// The next revision, for a record about to be written.
     pub fn next_revision(&self) -> u64 {
         let n: i64 = self
             .lock()
@@ -128,8 +119,6 @@ impl Store {
             .expect("writing an agent");
     }
 
-    /// What an agent's first start was asked for (its mode and model), kept apart from its record: the record says
-    /// what it is, this what its driver is first told.
     pub fn agent_start(&self, id: &str) -> Option<Start> {
         self.one("SELECT start FROM agent_start WHERE id = ?1", id)
     }
@@ -143,7 +132,6 @@ impl Store {
             .expect("writing an agent's start");
     }
 
-    /// The last event of an agent's conversation the engine has followed: where it says hello from again.
     pub fn agent_seen(&self, id: &str) -> u64 {
         let n: Option<i64> = self
             .lock()
@@ -188,7 +176,6 @@ impl Store {
         self.lock().execute("DELETE FROM board WHERE id = ?1", [id]).expect("removing a board");
     }
 
-    /// The profiles kept, the oldest first.
     pub fn profiles(&self) -> Vec<Profile> {
         self.all("SELECT record FROM profile ORDER BY created_at")
     }
@@ -218,7 +205,6 @@ impl Store {
             .expect("reading the store")
     }
 
-    /// A driver's token kept by its secret's hash. False when the agent it is bound to is gone.
     pub fn put_token(&self, token: &Token, hash: &str) -> bool {
         let written = self.lock().execute(
             "INSERT INTO token (id, name, hash, scopes, agent, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -235,7 +221,6 @@ impl Store {
         }
     }
 
-    /// One of the engine's own settings, as kept: None until it is first set.
     pub fn setting(&self, key: &str) -> Option<String> {
         self.lock()
             .query_row("SELECT value FROM setting WHERE key = ?1", [key], |row| row.get(0))
@@ -252,15 +237,12 @@ impl Store {
             .expect("writing a setting");
     }
 
-    /// The tokens of that name bound to an agent: its driver's, made again each time it starts.
     pub fn remove_tokens_named(&self, agent: &str, name: &str) {
         self.lock()
             .execute("DELETE FROM token WHERE agent = ?1 AND name = ?2", [agent, name])
             .expect("removing an agent's tokens");
     }
 
-    /// Keeps an event in the journal and returns its sequence number, one greater than any given before, even one
-    /// trimmed since. The oldest beyond the newest 10,000 go as each is kept: one seek on the key, never a count.
     pub fn keep_event(&self, at: &str, kind: &str, subject: &str, body: &str) -> u64 {
         let connection = self.lock();
         let seq: i64 = connection
@@ -274,8 +256,6 @@ impl Store {
         u64::try_from(seq).unwrap_or(0)
     }
 
-    /// The oldest sequence number the journal still holds (none when it is empty), and the latest ever given (0 before
-    /// the first).
     pub fn journal_bounds(&self) -> (Option<u64>, u64) {
         let connection = self.lock();
         let oldest: Option<i64> =
@@ -287,7 +267,6 @@ impl Store {
         (oldest.and_then(|n| u64::try_from(n).ok()), latest.and_then(|n| u64::try_from(n).ok()).unwrap_or(0))
     }
 
-    /// The events kept after `since`, up to `until`, in order.
     pub fn events_between(&self, since: u64, until: u64) -> Vec<Kept> {
         let connection = self.lock();
         let mut statement = connection

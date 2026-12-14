@@ -1,12 +1,8 @@
 if [[ -n $__murmello_theirs ]]; then ZDOTDIR=$__murmello_theirs; else unset ZDOTDIR; fi
-# The system's own startup file, read between these, may have placed the history beside them: it is kept where the
-# person's is.
 [[ ${HISTFILE-} == $__murmello_dir/* ]] && HISTFILE=${ZDOTDIR:-$HOME}/${HISTFILE:t}
 [[ -r ${ZDOTDIR:-$HOME}/.zshrc ]] && builtin source "${ZDOTDIR:-$HOME}/.zshrc"
 __murmello_theirs=${ZDOTDIR-}
 
-# The marks (`commands.rs`): before each prompt, how the command before it ended and that a prompt begins; as a
-# command starts to run, its line.
 __murmello_ran=
 __murmello_precmd() {
   local code=$?
@@ -17,7 +13,6 @@ __murmello_precmd() {
 }
 __murmello_preexec() {
   builtin emulate -L zsh
-  # The line as it was typed; a line the history doesn't take is given as it is run.
   local line=${1:-$3}
   line=${line[1,800]}
   line=${line//\%/%25}
@@ -30,8 +25,6 @@ __murmello_preexec() {
   builtin printf '\033]133;C;cmdline_url=%s\007' $line
   __murmello_ran=1
 }
-# First before a prompt, so the command's end is marked before anything else writes; last before a command, so its
-# output begins at the mark. Under zsh's own options, whatever the person's files set.
 () {
   builtin emulate -L zsh
   builtin typeset -ga precmd_functions preexec_functions

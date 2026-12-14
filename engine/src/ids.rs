@@ -1,9 +1,5 @@
-//! Ids the engine makes: a prefix for the kind and twelve hex digits from the system's random source, so an id never
-//! says when or where it was made.
-
 use std::fmt::Write as _;
 
-/// `bytes` random bytes from the system's random source, as hex: a name of its own for a file the engine makes.
 pub fn random_hex(bytes: usize) -> String {
     let mut raw = vec![0u8; bytes];
     getrandom::fill(&mut raw).expect("the system's random source");
@@ -21,12 +17,10 @@ pub fn board() -> String {
     format!("brd-{}", random_hex(6))
 }
 
-/// A driver's token's id, never its secret (`tokens`).
 pub fn token_id() -> String {
     format!("tok-{}", random_hex(6))
 }
 
-/// A secret an app presents to the engine: 32 random bytes as hex.
 pub fn token() -> String {
     random_hex(32)
 }

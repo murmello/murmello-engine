@@ -1,7 +1,3 @@
-//! An agent's ports (`/v1/agents/{id}/ports`): those its processes listen on, and a connection to one of them over a
-//! WebSocket, its bytes both ways in binary frames, closed after 10 minutes with nothing either way, or once the caller
-//! may no longer reach terminals.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -20,7 +16,6 @@ use crate::model::AgentState;
 use crate::tokens::{Caller, Scope};
 
 const IDLE: Duration = Duration::from_secs(600);
-/// The WebSocket close code for an agent this engine doesn't have.
 const NO_SUCH_AGENT: u16 = 4404;
 
 pub fn routes() -> Router<Arc<Engine>> {
@@ -64,7 +59,6 @@ async fn stream(
             close(&mut socket, 1000).await;
             return;
         }
-        // Only a port one of its own processes listens on.
         let listening = crate::ports::list(&engine.data, &agent.id).await;
         let Some(port) = port.filter(|port| listening.iter().any(|each| each.port == *port)) else {
             let _ = socket.send(Message::text(refuse("not one of its ports"))).await;

@@ -11,15 +11,6 @@ import {
 import { agentId, agentRecord, ownProfile, profileId } from './agents.ts';
 import { type Refusal, type Route, route } from './route.ts';
 
-/**
- * The Workspace agent: the person's side chat, an agent on the engine's own profile (`workspaceProfile`) that sees and
- * directs the other agents on this machine. An app asks for it (`openWorkspaceAgent`) and talks to it as to any agent:
- * its conversation, its sign-in and its settings are its profile's.
- *
- * What it does to the other agents it does through tools its driver gives it, which call the routes under
- * `/v1/agents/{id}/workspace/` as the Workspace agent `{id}`, with its driver's own token (`peer`). An agent on any
- * other profile is refused `forbidden` there, and no Workspace agent is listed, read or sent to through them.
- */
 const named = <T extends z.ZodType>(schema: T, id: string, description: string): T => {
   agentRouteSchemas.add(schema, { id, description });
   return schema;

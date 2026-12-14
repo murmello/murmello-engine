@@ -1,10 +1,3 @@
-//! What the engine's program is asked on its command line, beyond running as the engine.
-//!
-//! `murmello engine <command>` operates the engine itself (`lifecycle`, `autostart`, updating it, the contract it
-//! speaks). Any other command is the command line's (`cli/`, on Node): the agents and their conversations, asked of
-//! a running engine through its API. This program is the door to both, so one name, `murmello`, does all of it, and
-//! the part that operates the engine needs nothing but this program.
-
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
@@ -43,13 +36,11 @@ fn wrong(why: &str) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// This program's version and the contract it speaks, as `--version` says them.
 pub fn version() -> String {
     let (generation, revision) = crate::contract_version();
     format!("murmello {} (contract {generation}.{revision})", crate::VERSION)
 }
 
-/// Prints a document whole. A reader that stops early (a pager, `head`) is no failure.
 fn document(text: &str) -> ExitCode {
     let _ = std::io::stdout().write_all(text.as_bytes());
     ExitCode::SUCCESS
@@ -113,8 +104,6 @@ fn status(data: &Path, flags: &[&str]) -> ExitCode {
             text(&said["program"])
         );
         println!("engine     {runs}");
-        // An engine started before an update runs the release it was started from until it is restarted. One that
-        // doesn't say its version is from before engines did.
         let runs = engine["version"].as_str();
         if engine["url"].is_string() && runs != Some(crate::VERSION) {
             let runs = runs.map_or("an earlier build".to_owned(), |runs| format!("release {runs}"));
@@ -127,17 +116,12 @@ fn status(data: &Path, flags: &[&str]) -> ExitCode {
     if running { ExitCode::SUCCESS } else { ExitCode::from(3) }
 }
 
-/// Where releases are, when `update` isn't told: `MURMELLO_RELEASES`, else what the installer wrote down
-/// (`<home>/releases`, one line).
 fn releases() -> Option<String> {
     let set = std::env::var("MURMELLO_RELEASES").ok();
     let kept = || std::fs::read_to_string(places::home().ok()?.join("releases")).ok();
     set.or_else(kept).map(|address| address.trim().to_owned()).filter(|address| !address.is_empty())
 }
 
-/// Installs the release at `address` in place of this one, by the release's own installer (`install.sh` there): the
-/// one way a release is put on a computer, the first time and every time after. The installer restarts a running
-/// engine onto the new release; hosts and terminals run on through it, as through any restart.
 fn update(address: Option<&str>) -> ExitCode {
     let Some(address) = address.map(str::to_owned).or_else(releases) else {
         return wrong("no release is named: give one with --from <folder or address>, or set MURMELLO_RELEASES");
@@ -209,7 +193,6 @@ fn set_autostart(asked: Option<&str>) -> ExitCode {
     }
 }
 
-/// `murmello engine <command>`.
 pub fn engine(arguments: &[OsString]) -> ExitCode {
     let words: Vec<&str> = arguments.iter().filter_map(|word| word.to_str()).collect();
     if words.len() != arguments.len() {
@@ -269,9 +252,6 @@ pub fn engine(arguments: &[OsString]) -> ExitCode {
     }
 }
 
-/// The Node that runs the command line: `MURMELLO_NODE`, else the first on this process's `PATH`, else the first on
-/// the person's own, as their login shell has it (a program started without their profile, over SSH or by the system,
-/// has a `PATH` without it).
 fn node() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os("MURMELLO_NODE") {
         return Some(PathBuf::from(path));
@@ -283,7 +263,6 @@ fn node() -> Option<PathBuf> {
     runtime.block_on(async { runtimes::find("node", runtimes::person_path().await) })
 }
 
-/// Any command that isn't the engine's own: this process becomes the command line (`cli/`), with the same arguments.
 pub fn command_line(arguments: &[OsString]) -> ExitCode {
     let script = std::env::var_os("MURMELLO_CLI")
         .map(PathBuf::from)

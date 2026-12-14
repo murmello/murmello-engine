@@ -1,8 +1,3 @@
-//! An agent's files, as the Files panel reads and writes them: a folder listed a page at a time, names searched, a file
-//! shown, sent whole or written, a folder made. Every path is one in the agent's folder (its worktree when it has one): relative,
-//! with no empty, `.`, `..` or `.git` part, and held to the folder by where it really is, so a link never leads out of
-//! it. Everything here is blocking filesystem work, run off the engine's threads by its routes.
-
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -10,7 +5,6 @@ use std::time::SystemTime;
 
 use serde::Serialize;
 
-/// Caches and build output a walk never goes into: never what the person looks for, and often most of a folder.
 pub const EXCLUDED: [&str; 18] = [
     "node_modules",
     ".venv",
@@ -31,14 +25,10 @@ pub const EXCLUDED: [&str; 18] = [
     ".terraform",
     ".parcel-cache",
 ];
-/// The most of a file a preview or a diff reads.
 pub const PREVIEW_LIMIT: u64 = 2 * 1024 * 1024;
-/// The most entries a search's walk looks at.
 pub const WALK_LIMIT: usize = 200_000;
-/// A page of a listing or a search, at most.
 pub const PAGE: usize = 500;
 
-/// Why a file operation didn't happen, as the contract's refusal codes say it.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refused {
     PathInvalid,
@@ -50,8 +40,6 @@ pub enum Refused {
     Unavailable,
 }
 
-/// A path as the contract takes it: at most 4096 bytes, its parts none empty, `.`, `..` nor `.git`. Empty is the
-/// folder itself, where `empty` allows it.
 pub fn checked_path(raw: &str, empty: bool) -> Result<String, Refused> {
     let trimmed = raw.trim_matches('/');
     if trimmed.is_empty() {
@@ -66,8 +54,6 @@ pub fn checked_path(raw: &str, empty: bool) -> Result<String, Refused> {
     Ok(trimmed.to_owned())
 }
 
-/// Where a path really is, held to the folder: Err `NotFound` when nothing is there, `PathInvalid` when a link leads
-/// out of the folder.
 fn real(root: &Path, rel: &str) -> Result<(PathBuf, fs::Metadata), Refused> {
     let root = fs::canonicalize(root).map_err(|_| Refused::Unavailable)?;
     let at = if rel.is_empty() { root.clone() } else { root.join(rel) };
@@ -79,7 +65,6 @@ fn real(root: &Path, rel: &str) -> Result<(PathBuf, fs::Metadata), Refused> {
     Ok((found, meta))
 }
 
-/// A time as the API writes one, to the millisecond.
 pub fn iso(time: SystemTime) -> Option<String> {
     let since = time.duration_since(SystemTime::UNIX_EPOCH).ok()?;
     let ms = i64::try_from(since.as_millis()).ok()?;
@@ -115,7 +100,6 @@ pub struct Listing {
     pub entries: Vec<Entry>,
 }
 
-/// A page of a folder's entries, folders first, then by name; `.git` left out.
 pub fn list(root: &Path, rel: &str, offset: usize, limit: usize) -> Result<Listing, Refused> {
     let (at, meta) = real(root, rel)?;
     if !meta.is_dir() {
@@ -144,8 +128,6 @@ pub fn list(root: &Path, rel: &str, offset: usize, limit: usize) -> Result<Listi
     Ok(Listing { path: rel.to_owned(), total, next, entries: page })
 }
 
-/// Every entry under a folder, caches and `.git` left out, to `visit` with its path relative to the root: at most
-/// `budget` of them. Whether the walk saw everything.
 pub fn walk(root: &Path, rel: &str, budget: usize, mut visit: impl FnMut(&str, &fs::Metadata)) -> bool {
     let mut stack = vec![rel.to_owned()];
     let mut seen = 0;
@@ -189,7 +171,6 @@ pub struct Search {
     pub matches: Vec<Match>,
 }
 
-/// The entries whose names hold the query, in any case, by path: a page of them.
 pub fn search(root: &Path, query: &str, offset: usize) -> Result<Search, Refused> {
     let (root, _) = real(root, "")?;
     let wanted = query.to_lowercase();
@@ -212,7 +193,6 @@ pub fn search(root: &Path, query: &str, offset: usize) -> Result<Search, Refused
     Ok(Search { query: query.to_owned(), total, partial: !complete, next, matches: page })
 }
 
-/// An image's type from its first bytes: PNG, GIF, JPEG or WebP.
 fn image_type(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("image/png")
@@ -227,7 +207,6 @@ fn image_type(bytes: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// An image's size in pixels from its first bytes, where they say it plainly (PNG, GIF, JPEG, WebP).
 fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     let be16 = |at: usize| Some(u32::from(u16::from_be_bytes([*bytes.get(at)?, *bytes.get(at + 1)?])));
     let le16 = |at: usize| Some(u32::from(u16::from_le_bytes([*bytes.get(at)?, *bytes.get(at + 1)?])));
@@ -269,7 +248,6 @@ fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     None
 }
 
-/// Text when it is UTF-8 with no NUL in it.
 pub fn as_text(bytes: &[u8]) -> Option<&str> {
     if bytes.contains(&0) {
         return None;
@@ -277,7 +255,6 @@ pub fn as_text(bytes: &[u8]) -> Option<&str> {
     std::str::from_utf8(bytes).ok()
 }
 
-/// A file read to show it: its size, modified time, and what can be shown of it.
 pub fn preview(root: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
     use base64::Engine as _;
     let (at, meta) = real(root, rel)?;
@@ -316,7 +293,6 @@ pub fn preview(root: &Path, rel: &str) -> Result<serde_json::Value, Refused> {
     Ok(serde_json::json!({ "path": rel, "size": size, "modified": modified, "preview": shown }))
 }
 
-/// A file to send as it is: where it really is, and its size.
 pub fn whole(root: &Path, rel: &str) -> Result<(PathBuf, u64), Refused> {
     let (at, meta) = real(root, rel)?;
     if !meta.is_file() {
@@ -325,7 +301,6 @@ pub fn whole(root: &Path, rel: &str) -> Result<(PathBuf, u64), Refused> {
     Ok((at, meta.len()))
 }
 
-/// The folder a new entry goes in, held to the root, and the entry's own name.
 fn destination(root: &Path, rel: &str) -> Result<(PathBuf, String), Refused> {
     let (parent, name) = rel.rsplit_once('/').unwrap_or(("", rel));
     let (folder, meta) = real(root, parent)?;
@@ -342,8 +317,6 @@ pub struct Written {
     pub modified: Option<String>,
 }
 
-/// A file written: a new one where nothing has its name, or, with `replaces`, in place of the one there while its
-/// modified time is still that one. Written beside it first and moved into place, so it is never seen half written.
 pub fn write(root: &Path, rel: &str, replaces: Option<&str>, bytes: &[u8]) -> Result<Written, Refused> {
     let (folder, name) = destination(root, rel)?;
     let target = folder.join(&name);
@@ -386,7 +359,6 @@ pub fn write(root: &Path, rel: &str, replaces: Option<&str>, bytes: &[u8]) -> Re
     Ok(Written { path: rel.to_owned(), size: meta.len(), modified: meta.modified().ok().and_then(iso) })
 }
 
-/// A new folder.
 pub fn make_folder(root: &Path, rel: &str) -> Result<(), Refused> {
     let (folder, name) = destination(root, rel)?;
     match fs::create_dir(folder.join(name)) {

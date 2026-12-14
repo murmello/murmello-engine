@@ -1,14 +1,6 @@
 import { deliveryWords, stateWords } from './peers.js';
 import { type EngineAccess, engineUrl } from './shells.js';
 
-/**
- * The agents on this computer, as the Workspace agent's coding agent reaches them: all of them listed, one read with
- * the latest of its conversation, a message sent to one, a new one started and a turn stopped, from the engine's own
- * routes under `/v1/agents/{id}/workspace/` (the contract's `workspace-routes.ts`). The engine answers these to the
- * Workspace agent alone, so it decides who has them; nothing here is a runtime's. The engine's address is read at each
- * call, and the token is the agent's own (`shells.ts`).
- */
-
 async function call(access: EngineAccess, method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
   const url = await engineUrl(access);
   if (!url) throw new Error('the engine isn’t running');
@@ -19,7 +11,6 @@ async function call(access: EngineAccess, method: 'GET' | 'POST', path: string, 
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    // Starting an agent makes its worktree and brings up its conversation before it answers.
     signal: AbortSignal.timeout(90_000),
   });
   const said = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -28,7 +19,6 @@ async function call(access: EngineAccess, method: 'GET' | 'POST', path: string, 
   return said;
 }
 
-/** The engine's refusals, said so the coding agent knows what to do next. */
 const refusals: Record<string, string> = {
   agent_not_found: 'no agent has that id. Use list_agents to see the agents there are.',
   agent_ended: 'that agent has ended.',
@@ -56,18 +46,15 @@ type Seen = {
 type Listed = { agents: Seen[]; ended: number; profiles: { id: string; name: string }[] };
 type Entry = { kind: 'user' | 'message' | 'tool'; at: string; text: string; from: string | null };
 
-/** What an agent is doing, in a few words: its state, then its step or what it waits on. */
 function doing(agent: Seen): string {
   const state = stateWords[agent.state] ?? agent.state;
   if (agent.waiting) return `${state}: ${agent.waiting.what}`;
   return agent.activity ? `${state}: ${agent.activity.step}` : state;
 }
 
-/** Where an agent works: its worktree and branch, else its folder. */
 const place = (agent: Seen) =>
   agent.worktree ? `${agent.worktree.path} (a worktree of ${agent.folder}, on ${agent.worktree.branch})` : agent.folder;
 
-/** Every agent on this computer that hasn't ended, said as a short text for the coding agent. */
 export async function listAgents(access: EngineAccess): Promise<string> {
   const { agents, ended, profiles } = (await call(access, 'GET', '/agents')) as Listed;
   const named = new Map(profiles.map((profile) => [profile.id, profile.name]));
@@ -89,7 +76,6 @@ const entryWords = (entry: Entry) => {
   return entry.kind === 'message' ? `It replied: ${entry.text}` : `It used a tool: ${entry.text}`;
 };
 
-/** One agent, and the latest of its conversation, the oldest first. */
 export async function readAgent(access: EngineAccess, id: string, entries: number): Promise<string> {
   const query = new URLSearchParams({ limit: String(entries) });
   const read = (await call(access, 'GET', `/agents/${id}?${query}`)) as { agent: Seen; entries: Entry[] };
@@ -101,7 +87,6 @@ export async function readAgent(access: EngineAccess, id: string, entries: numbe
 
 const afterSending = 'It does not answer you here: read it later with read_agent to see what it did.';
 
-/** A message to an agent, by its id; `idle` waits for it to be idle. */
 export async function sendToAgent(access: EngineAccess, id: string, text: string, idle: boolean): Promise<string> {
   const { delivery } = (await call(access, 'POST', `/agents/${id}/messages`, {
     text,
@@ -110,7 +95,6 @@ export async function sendToAgent(access: EngineAccess, id: string, text: string
   return `Sent to ${id}. ${deliveryWords[delivery] ?? ''} ${afterSending}`.replace(/ +/g, ' ');
 }
 
-/** A new agent, started on its first message. */
 export async function startAgent(
   access: EngineAccess,
   asked: { folder: string; text: string; name?: string; worktree?: boolean; profile?: string },
@@ -125,7 +109,6 @@ export async function startAgent(
   return `Started ${agent.name} (${agent.id}), which works in ${place(agent)}. ${started}`;
 }
 
-/** The turn an agent is in, stopped as the person's Stop does. */
 export async function stopAgent(access: EngineAccess, id: string): Promise<string> {
   const { inTurn, stopped } = (await call(access, 'POST', `/agents/${id}/stop`, {})) as {
     inTurn: boolean;

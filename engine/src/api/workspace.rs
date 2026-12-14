@@ -1,14 +1,3 @@
-//! The Workspace agent: the person's side chat, an agent on the engine's own profile (`profiles::WORKSPACE`) that sees
-//! and directs the other agents on this machine. An app asks for it (`POST /v1/workspace-agent`), and the engine
-//! answers the one there is or makes one: every agent on that profile is one of these, and the newest that hasn't
-//! ended is the chat. It works in a folder of its own in the engine's data, since it belongs to no project.
-//!
-//! What it does to the other agents it does through tools its driver gives it, which call the routes under
-//! `/v1/agents/{id}/workspace/` with the driver's own token (`peer`), `{id}` being the Workspace agent itself: the
-//! agents listed, one read with the latest of its conversation, a message sent to one, a new one started on a first
-//! message, and a turn stopped. An agent on any other profile is refused `forbidden` there, and none of them reaches
-//! another Workspace agent.
-
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
@@ -32,12 +21,9 @@ use crate::tokens::Caller;
 const FORBIDDEN: Refusal = Refusal(StatusCode::FORBIDDEN, "forbidden");
 const PROFILE_FAILED: Refusal = Refusal(StatusCode::CONFLICT, "profile_failed");
 
-/// The handle a message of the Workspace agent's is from (the contract's `PromptSender.handle`).
 const HANDLE: &str = "workspace";
-/// How many of a conversation's latest entries are read when the query doesn't say, and the most.
 const ENTRIES: usize = 30;
 const MOST_ENTRIES: usize = 200;
-/// The most characters of one entry that are read.
 const MOST_SAID: usize = 4000;
 
 pub fn routes() -> Router<Arc<Engine>> {
@@ -53,7 +39,6 @@ fn on_workspace(agent: &AgentRecord) -> bool {
     agent.profile.as_deref() == Some(WORKSPACE)
 }
 
-/// The Workspace agent there is: the newest on its profile that hasn't ended.
 fn current(engine: &Engine) -> Option<AgentRecord> {
     engine
         .store
@@ -76,7 +61,6 @@ async fn open(State(engine): Shared) -> Answer {
     ok(StatusCode::CREATED, json!({ "agent": agent }))
 }
 
-/// The Workspace agent a path names: any other agent's driver is refused.
 fn workspace_agent(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
     let agent = agent_of(engine, id)?;
     if !on_workspace(&agent) {
@@ -85,7 +69,6 @@ fn workspace_agent(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
     Ok(agent)
 }
 
-/// Another agent, as the Workspace agent reaches it: never one of its own kind.
 fn other_agent(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
     let agent = agent_of(engine, id)?;
     if on_workspace(&agent) {
@@ -94,7 +77,6 @@ fn other_agent(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
     Ok(agent)
 }
 
-/// Who a message the Workspace agent sends is from, as the conversation it goes to says it.
 fn sender(agent: &AgentRecord) -> Value {
     json!({ "agent": agent.id, "name": agent.name, "handle": HANDLE, "workspace": true })
 }
@@ -139,12 +121,8 @@ async fn read(
     ok(StatusCode::OK, json!({ "agent": agent, "entries": entries }))
 }
 
-/// How the log writes the kinds of entry that are read: what was said to the agent, what it replied, and each tool it
-/// used. The rest of a conversation's log is passed over as text, never built into a value.
 const TOLD: [&str; 3] = ["\"kind\":\"user\"", "\"kind\":\"message\"", "\"kind\":\"tool\""];
 
-/// The latest `limit` of those entries in a conversation's log, the oldest first, each cut to `MOST_SAID` characters.
-/// The whole log is gone through once, as `history` reads it; one that isn't there has none.
 fn latest(log: &Path, limit: usize) -> Vec<Value> {
     let Ok(file) = std::fs::File::open(log) else { return Vec::new() };
     let mut kept: VecDeque<Value> = VecDeque::with_capacity(limit);
@@ -162,7 +140,6 @@ fn latest(log: &Path, limit: usize) -> Vec<Value> {
     kept.into()
 }
 
-/// A logged event as the Workspace agent reads it: its kind, when, and its words (a tool's title).
 fn told(event: &Value) -> Option<Value> {
     let (kind, text) = match event["kind"].as_str()? {
         "user" => ("user", event["text"].as_str()?),
@@ -203,12 +180,9 @@ async fn send(
 #[serde(deny_unknown_fields)]
 struct StartRequest {
     folder: String,
-    /// Its first message, which starts it working.
     text: String,
     name: Option<String>,
-    /// In a worktree of the folder's repository, on a branch of its own, rather than in the folder itself.
     worktree: Option<bool>,
-    /// The profile it is made on; absent for the person's own.
     profile: Option<String>,
 }
 
@@ -239,13 +213,10 @@ async fn start(
     let delivery =
         messages::deliver(&engine, &agent, &caller, &message, &request.text, When::default(), Some(sender(&from)))
             .await;
-    // Made even when its first message didn't reach it: it is there to be sent to again.
     let agent = engine.store.agent(&agent.id).unwrap_or(agent);
     ok(StatusCode::CREATED, json!({ "agent": agent, "delivery": delivery.ok() }))
 }
 
-/// The turn another agent is in stopped, as the person's Stop does. `inTurn` says whether it was in one; `stopped`,
-/// whether its conversation went idle in time.
 async fn stop(State(engine): Shared, Param((id, other)): Param<(String, String)>) -> Answer {
     workspace_agent(&engine, &id)?;
     let agent = other_agent(&engine, &other)?;

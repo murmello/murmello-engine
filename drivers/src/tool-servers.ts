@@ -1,10 +1,5 @@
 import { type EngineAccess, engineUrl } from './shells.js';
 
-/**
- * The tool servers the engine gives an agent beside its coding agent's own: the MCP servers of the issue trackers the
- * person connected in the app, each with the headers that carry their key. The engine holds them in memory, handed by
- * the app; the agent's driver takes them with the agent's own token (`shells.ts`) and opens its session with them.
- */
 export interface GivenServer {
   name: string;
   url: string;
@@ -22,8 +17,6 @@ const isServer = (value: unknown): value is GivenServer => {
   );
 };
 
-/** The servers given now. Null when the engine has been handed none since it started, or can't be asked: a session
- *  then keeps the ones it has. */
 export async function givenServers(access: EngineAccess): Promise<GivenServer[] | null> {
   const url = await engineUrl(access);
   if (!url) return null;

@@ -1,30 +1,17 @@
 import { z } from 'zod';
 import type { ConversationEntry } from './protocol.js';
 
-/**
- * What the agent is working on (2026-11-08): a few words and a line, for its board card, so the person remembers what they
- * asked when the tool calls alone don't say. Written by a small model the runtime's own sign-in pays for (`TaskAsk`), from
- * the conversation's latest prompts and tool calls as the log has them (key values already written as their names).
- */
 export type ConversationTask = { name: string; summary: string };
-/**
- * Asks the model: the instructions, the conversation described, and the JSON schema its answer follows. Its raw output, or
- * null when it couldn't answer (not signed in, offline, out of its limits, too slow).
- */
 export type TaskAsk = (request: { system: string; input: string; schema: string }) => Promise<string | null>;
 
 const nameMax = 40;
 const summaryMax = 110;
 const promptMax = 600;
-/** The latest prompts and tool calls the model is shown. */
 const promptsKept = 5;
 const toolsKept = 10;
-/** While a turn runs, the task is asked again after this many tool calls, at most this often. */
 const refreshTools = 8;
 const refreshMs = 90_000;
-/** A reply this short ("yes", "go ahead", "2") is the same task. */
 const replyMax = 16;
-/** After this many failures in a row, nothing is asked for a while: the runtime is likely signed out or offline. */
 const failuresBeforePause = 3;
 const pauseMs = 10 * 60_000;
 
@@ -49,7 +36,6 @@ function clip(text: string, limit: number) {
   return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line;
 }
 
-/** The model's answer (`--output-format json`'s envelope, or the bare JSON), cleaned; null for anything else. */
 export function parseTask(output: string): ConversationTask | null {
   let value: unknown;
   try {
@@ -68,19 +54,12 @@ export function parseTask(output: string): ConversationTask | null {
   return name && summary ? { name, summary } : null;
 }
 
-/** A saved task, read back; null for anything that isn't one. */
 export function readTask(value: unknown): ConversationTask | null {
   const parsed = saved.safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 
-/**
- * Keeps the conversation's task named: a new piece of work (a prompt that isn't a reply) asks at once, a long turn every
- * `refreshTools` calls and `refreshMs`, and a `/clear` drops it. One question at a time; one asked meanwhile waits for it,
- * and an answer about the conversation before a `/clear` is dropped.
- */
 export class TaskNamer {
-  /** The latest prompts and tool calls, each with the number of the event it was (none for one noted without). */
   private prompts: { n?: number; text: string }[] = [];
   private tools: { n?: number; text: string }[] = [];
   private toolsSince = 0;
@@ -103,10 +82,6 @@ export class TaskNamer {
     return this.task;
   }
 
-  /**
-   * Each logged entry, as it was logged, with its number. A rewind drops what it took back: the next question is
-   * about the conversation as it is now.
-   */
   note(entry: ConversationEntry & { n?: number }) {
     if (entry.kind === 'cleared') return this.clear();
     if (entry.kind === 'rewound') {
@@ -125,7 +100,6 @@ export class TaskNamer {
     }
   }
 
-  /** The host is going away: nothing more is asked. */
   close() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -134,7 +108,6 @@ export class TaskNamer {
 
   private prompt(text: string, n?: number) {
     const clean = oneLine(text);
-    // A bare command (/model, /compact) and the same prompt again aren't new work.
     if (!clean || /^\/\S+$/.test(clean) || this.prompts.at(-1)?.text === clean) return;
     this.prompts = [...this.prompts, { ...(n !== undefined ? { n } : {}), text: clean }].slice(-promptsKept);
     if (this.task && clean.length < replyMax) return;
@@ -163,7 +136,6 @@ export class TaskNamer {
     if (!this.prompts.length || this.now() < this.pausedUntil) return;
     this.toolsSince = 0;
     this.askedAt = this.now();
-    // Prompts and tool calls close together are asked about once.
     if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       this.timer = null;
@@ -206,7 +178,6 @@ export class TaskNamer {
 
   private describe() {
     const parts: string[] = [];
-    // Only once there's more than the one prompt: a first prompt is named afresh, whatever came before a restart.
     if (this.task && this.prompts.length > 1)
       parts.push(`Current label:\nName: ${this.task.name}\nSummary: ${this.task.summary}`);
     parts.push(

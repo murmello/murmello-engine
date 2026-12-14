@@ -27,6 +27,5 @@ jobs:
         working-directory: engine
     steps:
       - uses: actions/checkout@v7
-      # rustup, already on the runner, installs the toolchain engine/rust-toolchain.toml pins.
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings

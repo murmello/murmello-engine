@@ -1,7 +1,3 @@
-//! An agent's worktree: a checkout of its folder's repository of its own, on a branch of its own, so several agents
-//! work on one repository without stepping on each other or on the person. Kept in the engine's data folder, one per
-//! agent, for as long as the agent is.
-
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io;
@@ -36,12 +32,8 @@ async fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
-/// The most letters of a branch named after its agent, after `murmello/`.
 const MOST_BRANCH_WORDS: usize = 40;
 
-/// The branch a new agent's work goes on when none is named: `murmello/` and its name in lowercase words. A name
-/// can be a whole first message, so only the words that fit a short branch are taken, and never part of one unless
-/// the first alone is too long.
 pub fn branch_for(name: &str) -> String {
     let mut slug = String::new();
     for word in name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty()) {
@@ -57,7 +49,6 @@ pub fn branch_for(name: &str) -> String {
     if slug.is_empty() { "murmello/agent".to_owned() } else { format!("murmello/{slug}") }
 }
 
-/// What the base names, as git takes it.
 async fn base_ref(folder: &Path, base: &WorktreeBase) -> Result<String, Refused> {
     match base {
         WorktreeBase::Branch { branch } => Ok(branch.clone()),
@@ -71,11 +62,6 @@ async fn base_ref(folder: &Path, base: &WorktreeBase) -> Result<String, Refused>
     }
 }
 
-/// What the engine keeps beside an agent's worktree (`<data>/agents/<id>/worktree.json`): the repository it is a
-/// worktree of, the local branch it lands in (none when it started from a detached commit), the commit it started at,
-/// what a turn's end does with it and how its work lands, and its tip when it last landed (a squash leaves the branch
-/// no ancestor of its base, yet landed), and how many of the files git ignores were copied into it when it was made,
-/// and which of the checkout's folders it was given as links.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Kept {
@@ -105,7 +91,6 @@ impl Kept {
     }
 }
 
-/// The local branch a worktree lands in: the folder's own branch, the default branch's local name, or the one named.
 async fn landing_branch(folder: &Path, base: &WorktreeBase) -> Option<String> {
     match base {
         WorktreeBase::Branch { branch } => Some(branch.clone()),
@@ -124,22 +109,12 @@ async fn landing_branch(folder: &Path, base: &WorktreeBase) -> Option<String> {
     }
 }
 
-/// The file at a repository's top level that names, in gitignore's syntax, which of the files git ignores a new
-/// worktree gets a copy of. Claude Code reads a file of this name for its own worktrees, so one file serves both.
 const INCLUDE_FILE: &str = ".worktreeinclude";
-/// What a repository without that file is taken to name: its environment files, the ignored files a first build or
-/// run most often needs.
 const INCLUDE_DEFAULT: [&str; 2] = [".env", ".env.*"];
-/// How long finding the files may take, all of git's work together: a pattern like `.env` is looked for at every
-/// depth, and a large tree takes a while. What was found by then is still copied.
 const INCLUDE_TIME: Duration = Duration::from_secs(10);
-/// The most files copied into one worktree.
 const INCLUDE_FILES: u64 = 1000;
-/// The most bytes copied into one worktree: the copying stops at the first file that would go past it.
 const INCLUDE_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Runs git at `top` with `input` on its standard input, and gives the NUL-separated entries it wrote. When `deadline`
-/// passes first, git is stopped and the entries it finished by then are given. An exit code outside `ok` fails.
 async fn git_entries(
     top: &Path,
     args: &[&str],
@@ -162,7 +137,6 @@ async fn git_entries(
     else {
         return Err("git's pipes weren't opened".into());
     };
-    // Written and read at once, so git never waits on a full pipe while the engine waits on git.
     tokio::spawn(async move {
         let _ = stdin.write_all(&input).await;
     });
@@ -199,13 +173,9 @@ async fn git_entries(
     }
 }
 
-/// The files of the checkout at `top` a new worktree gets a copy of, relative to `top`: those the include file names
-/// that git doesn't track and does ignore (a file it doesn't ignore is the person's work in progress), outside the
-/// folders the engine's file walk leaves out.
 async fn included(top: &Path) -> Result<Vec<PathBuf>, String> {
     let deadline = Instant::now() + INCLUDE_TIME;
     let named = tokio::fs::metadata(top.join(INCLUDE_FILE)).await.is_ok_and(|meta| meta.is_file());
-    // git runs at `top`, so the file is named relative to it.
     let from = format!("--exclude-from={INCLUDE_FILE}");
     let mut args = vec!["ls-files", "--others", "--ignored", "-z"];
     if named {
@@ -233,12 +203,10 @@ async fn included(top: &Path) -> Result<Vec<PathBuf>, String> {
         input.extend_from_slice(&entry);
         input.push(0);
     }
-    // check-ignore ends with 1 when none of the paths is ignored.
     let ignored = git_entries(top, &["check-ignore", "-z", "--stdin"], input, &[0, 1], deadline).await?;
     Ok(ignored.into_iter().map(|entry| PathBuf::from(OsString::from_vec(entry))).collect())
 }
 
-/// Whether a symlink at `relative` (from the repository's top) pointing to `target` stays inside the repository.
 fn stays_inside(relative: &Path, target: &Path) -> bool {
     let mut depth = relative.parent().map_or(0, |folders| folders.components().count());
     for part in target.components() {
@@ -259,7 +227,6 @@ enum Copied {
     Full,
 }
 
-/// One file copied from the checkout at `top` to the same place in the worktree at `root`, with `left` bytes still allowed.
 fn copy_one(top: &Path, root: &Path, relative: &Path, left: u64) -> io::Result<Copied> {
     if !relative.components().all(|part| matches!(part, Component::Normal(_))) {
         return Ok(Copied::Skipped);
@@ -280,8 +247,6 @@ fn copy_one(top: &Path, root: &Path, relative: &Path, left: u64) -> io::Result<C
     } else {
         return Ok(Copied::Skipped);
     };
-    // The folders are made one at a time, and one that is there must be a folder, not a symlink, so nothing is written
-    // outside the worktree through a link the checkout has.
     let mut folder = root.to_path_buf();
     for part in relative.parent().into_iter().flat_map(Path::components) {
         folder.push(part);
@@ -312,8 +277,6 @@ fn copy_one(top: &Path, root: &Path, relative: &Path, left: u64) -> io::Result<C
     }
 }
 
-/// Copies `files` from the checkout at `top` into the worktree at `root`, within the limits, and counts those copied.
-/// One that can't be copied is said and passed over.
 fn copy_files(top: &Path, root: &Path, files: &[PathBuf]) -> u64 {
     let (mut copied, mut bytes) = (0, 0);
     for relative in files {
@@ -334,8 +297,6 @@ fn copy_files(top: &Path, root: &Path, files: &[PathBuf]) -> u64 {
     copied
 }
 
-/// Gives the new worktree at `root` the files of the checkout at `top` that git ignores and the include file names, and
-/// counts them. It never fails the worktree: what goes wrong is said on stderr.
 async fn copy_included(top: &Path, root: &Path) -> u64 {
     let files = match included(top).await {
         Ok(files) => files,
@@ -351,15 +312,9 @@ async fn copy_included(top: &Path, root: &Path) -> u64 {
     tokio::task::spawn_blocking(move || copy_files(&top, &root, &files)).await.unwrap_or(0)
 }
 
-/// The settings files that say which of a repository's folders a new worktree gets as links to the checkout's own,
-/// not copies: Claude Code's, under `worktree.symlinkDirectories`. Claude Code reads that setting for its own
-/// worktrees, so one setting serves both. The person's own file is read too (`~/.claude/settings.json`).
 const LINK_SETTINGS: [&str; 2] = [".claude/settings.json", ".claude/settings.local.json"];
-/// The most folders linked into one worktree.
 const LINKS: usize = 50;
 
-/// The folders the settings name for the checkout at `top`, relative to it, each once: only a name inside the
-/// repository (no way up or out of it), and never git's own folder.
 fn link_names(top: &Path) -> Vec<PathBuf> {
     let own = dirs::home_dir().map(|home| home.join(".claude/settings.json"));
     let files = own.into_iter().chain(LINK_SETTINGS.iter().map(|name| top.join(name)));
@@ -383,11 +338,6 @@ fn link_names(top: &Path) -> Vec<PathBuf> {
     named
 }
 
-/// Gives the new worktree at `root` the folders the settings name as links to the checkout's own at `top`, so a
-/// worktree starts with what an install put there (`node_modules`) and takes no room for it. A folder is linked only
-/// where the checkout has it, git ignores it (one git doesn't ignore is the person's work in progress) and the worktree
-/// has nothing at that place. What a program then writes there is written in the checkout's folder. Gives the names
-/// linked; it never fails the worktree.
 async fn link_folders(top: &Path, root: &Path) -> Vec<String> {
     let mut linked = Vec::new();
     for name in link_names(top) {
@@ -411,9 +361,6 @@ async fn link_folders(top: &Path, root: &Path) -> Vec<String> {
     linked
 }
 
-/// Names each link in the repository's own exclude file (`info/exclude`, which is never committed). A pattern that
-/// ignores a folder (`node_modules/`) doesn't match a link of that name, so the link would show as a new file in the
-/// worktree, and be committed with everything else.
 async fn exclude_links(top: &Path, linked: &[String]) {
     let Ok(common) = git(top, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).await else { return };
     let file = Path::new(&common).join("info").join("exclude");
@@ -438,15 +385,11 @@ async fn exclude_links(top: &Path, linked: &[String]) {
     }
 }
 
-/// The choices a new worktree is made with: what a turn's end does with it and how its work lands.
 pub struct Choices {
     pub finish: Option<String>,
     pub method: Option<String>,
 }
 
-/// Makes the worktree an agent works in, at `<worktrees>/<agent>`, and keeps what it was made from at `kept`. A branch
-/// the person named must be new; one named for them (`named` false) takes the first free one of `<branch>`,
-/// `<branch>-2`, `<branch>-3`…, so agents started in one folder under one name each get their own.
 #[allow(clippy::too_many_arguments, reason = "each is one thing the worktree is made from")]
 pub async fn make(
     folder: &Path,
@@ -502,22 +445,15 @@ pub async fn make(
     Ok(AgentWorktree { path: target, base, branch, adopted: false })
 }
 
-/// Why a folder can't be taken up as an agent's worktree.
 pub enum Unfit {
-    /// It isn't a worktree of a repository beside its main checkout, on a branch.
     NotAWorktree,
-    /// Its repository is neither in the agent's folder nor around it.
     Elsewhere,
 }
 
-/// Takes up a worktree an agent's own session moved into, as the engine's record of where the agent works: the
-/// worktree at `path` must be one of a repository that is in the agent's `folder` or holds it. Its work lands in the
-/// branch the repository's main checkout is on. Nothing is copied or linked into it: whoever made it did that.
 pub async fn adopt(folder: &Path, path: &Path) -> Result<(AgentWorktree, Kept), Unfit> {
     let real = |path: &Path| fs::canonicalize(path).map_err(|_| Unfit::NotAWorktree);
     let path = real(path)?;
     let top = git(&path, &["rev-parse", "--show-toplevel"]).await.map_err(|_| Unfit::NotAWorktree)?;
-    // The first worktree git lists is the repository's main checkout.
     let listed = git(&path, &["worktree", "list", "--porcelain"]).await.map_err(|_| Unfit::NotAWorktree)?;
     let main = listed.lines().next().and_then(|line| line.strip_prefix("worktree ")).ok_or(Unfit::NotAWorktree)?;
     let main = real(Path::new(main))?;
@@ -552,14 +488,10 @@ pub async fn adopt(folder: &Path, path: &Path) -> Result<(AgentWorktree, Kept), 
     Ok((AgentWorktree { path: path.to_string_lossy().into_owned(), base, branch, adopted: true }, kept))
 }
 
-/// Lets an agent's worktree go: its checkout is removed, and its branch stays with the commits on it. `repository` is
-/// its repository's main checkout, or any folder in it. Forced twice, which also removes one a coding agent locked
-/// while its session was in it and never unlocked.
 pub async fn remove(repository: &Path, worktree: &AgentWorktree) {
     let _ = git(repository, &["worktree", "remove", "--force", "--force", &worktree.path]).await;
 }
 
-/// Where a worktree stands against its base.
 pub struct Status {
     pub branch: String,
     pub base: Option<String>,
@@ -600,7 +532,6 @@ pub async fn status(worktree: &AgentWorktree, kept: &Kept) -> Result<Status, Str
     })
 }
 
-/// Why updating or landing a worktree didn't happen, as the contract's refusal codes say it.
 #[derive(Debug)]
 pub enum Stopped {
     Dirty,
@@ -609,15 +540,12 @@ pub enum Stopped {
     MergeFailed(String),
 }
 
-/// How an update or a landing went: the outcome's word, the files it stopped on, and the commit it landed.
 pub struct Outcome {
     pub word: &'static str,
     pub conflicts: Vec<String>,
     pub commit: Option<String>,
 }
 
-/// The base brought into the agent's branch, in its own worktree: its uncommitted work must be committed first. A
-/// merge that stops on conflicts is left in progress for the agent to resolve and commit.
 pub async fn update(worktree: &AgentWorktree, kept: &Kept) -> Result<Outcome, Stopped> {
     let none = |word| Ok(Outcome { word, conflicts: Vec::new(), commit: None });
     let Some(base) = &kept.base else { return none("current") };
@@ -647,7 +575,6 @@ pub async fn update(worktree: &AgentWorktree, kept: &Kept) -> Result<Outcome, St
     }
 }
 
-/// The folder where `branch` is checked out now, if any (the person's checkout or another worktree).
 async fn checked_out_at(top: &Path, branch: &str) -> Option<PathBuf> {
     let list = git(top, &["worktree", "list", "--porcelain"]).await.ok()?;
     let wanted = format!("branch refs/heads/{branch}");
@@ -662,9 +589,6 @@ async fn checked_out_at(top: &Path, branch: &str) -> Option<PathBuf> {
     None
 }
 
-/// The agent's branch landed in its base. Its worktree must be clean. Checked with `merge-tree` before anything
-/// changes; lands as a fast-forward of the base to a commit made here, in the folder where the base is checked out only
-/// when git can move it there without touching the person's uncommitted work, else directly on the branch.
 pub async fn merge(worktree: &AgentWorktree, kept: &mut Kept, squash: bool, message: &str) -> Result<Outcome, Stopped> {
     let Some(base) = kept.base.clone() else { return Err(Stopped::NoBase) };
     let top = PathBuf::from(&kept.repository);
@@ -715,8 +639,6 @@ pub async fn merge(worktree: &AgentWorktree, kept: &mut Kept, squash: bool, mess
         let note = format!("murmello: land {}", worktree.branch);
         git(&top, &["update-ref", "-m", &note, &base_ref, &new, &old]).await.map_err(Stopped::MergeFailed)?;
     }
-    // The agent's branch goes on from what landed, so it has nothing left to land: a squash's branch moves to that
-    // commit, a merge's is fast-forwarded to it. Its worktree is clean (checked above), so nothing is lost.
     let follow: [&str; 3] =
         if squash { ["reset", "--keep", new.as_str()] } else { ["merge", "--ff-only", new.as_str()] };
     let _ = git(dir, &follow).await;
@@ -724,7 +646,6 @@ pub async fn merge(worktree: &AgentWorktree, kept: &mut Kept, squash: bool, mess
     Ok(Outcome { word: "landed", conflicts: Vec::new(), commit: Some(new) })
 }
 
-/// What an agent made before its choices were kept has them worked out now: its repository, and its base's branch.
 pub async fn kept_for(folder: &Path, worktree: &AgentWorktree) -> Kept {
     let repository =
         git(folder, &["rev-parse", "--show-toplevel"]).await.unwrap_or_else(|_| folder.to_string_lossy().into_owned());

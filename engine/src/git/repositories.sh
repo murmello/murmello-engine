@@ -1,6 +1,3 @@
-# The repositories in the agent's folder (caches aside), one line each: path, branch, 1 if it has uncommitted changes,
-# its origin's URL, and how far it is ahead of and behind origin's copy of its branch as last fetched. A folder that is
-# inside a repository has that repository as `.`. Argument: folder.
 WS=$1
 cd "$WS"
 { if [ ! -e .git ] && git rev-parse --show-toplevel >/dev/null 2>&1; then printf './.git\n'; fi

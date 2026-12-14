@@ -10,16 +10,6 @@ import { load } from './copy.js';
 import { ClaudeDriver } from './driver.js';
 import type { ClaudeSdk } from './wire.js';
 
-/**
- * Whether a copy of Claude Code still works with this driver: what decides that a new release is taken. Two steps.
- * The handshake starts the copy and sends nothing, so it spends nothing: the copy must say what it offers in the shape
- * the driver reads. The turn then runs one short conversation through the driver itself, on the person's sign-in and
- * the cheapest model offered: a shell command that asks first, its result, a reply. Every entry the driver makes of it
- * must be one the conversation's schema takes, which is all an app ever sees. The turn reads none of the person's
- * settings files, so their own rules and hooks don't change how it comes out. A copy that isn't signed in is checked
- * by its handshake alone.
- */
-
 class Failed extends Error {}
 
 function within<T>(ms: number, work: Promise<T>, late: string): Promise<T> {
@@ -30,12 +20,10 @@ function within<T>(ms: number, work: Promise<T>, late: string): Promise<T> {
   return Promise.race([work, limit]).finally(() => clearTimeout(timer));
 }
 
-/** A prompt that never sends anything: Claude Code starts and says what it offers, and no turn is taken. */
 async function* nothing(): AsyncGenerator<never> {
   await new Promise<never>(() => {});
 }
 
-/** The copy started with nothing sent: it says its version and what it offers. Answers whether it is signed in. */
 async function handshake(copy: { version?: string; program: string; library?: string }): Promise<boolean> {
   const sdk = (await load(copy.library)) as unknown as ClaudeSdk;
   const query = sdk.query({
@@ -66,11 +54,9 @@ async function handshake(copy: { version?: string; program: string; library?: st
   }
 }
 
-/** A file the turn's command makes in its folder: a command that changes something, so it asks first. */
 const marker = 'murmello-check.txt';
 const prompt = `Run the shell command \`touch ${marker}\` with the Bash tool, once, then answer with the single word done.`;
 
-/** One short conversation through the driver: what it makes of it is what an app would be shown. */
 async function turn(copy: { program: string; library?: string }, drivers: string) {
   const folder = await mkdtemp(join(tmpdir(), 'murmello-check-'));
   const entries: ConversationEntry[] = [];
@@ -105,7 +91,6 @@ async function turn(copy: { program: string; library?: string }, drivers: string
   );
   try {
     await within(60_000, driver.start(null), 'Its session didn’t open in time');
-    // The mode that always asks, so the approval is part of what is checked; the cheapest model, where it offers one.
     await driver.setMode('manual').catch(() => {
       throw new Failed('It refused the mode that always asks');
     });
@@ -127,7 +112,6 @@ async function turn(copy: { program: string; library?: string }, drivers: string
     );
     if (call?.kind !== 'tool') throw new Failed('The shell command wasn’t said as one, with its command');
     if (asked === 0) throw new Failed('It ran a command without asking, in the mode that always asks');
-    // A command that succeeds says no exit code: Claude Code writes one only for a failure.
     const ended = entries.some(
       (entry) => entry.kind === 'tool.update' && entry.id === call.id && entry.status === 'done',
     );
@@ -144,7 +128,6 @@ async function turn(copy: { program: string; library?: string }, drivers: string
   }
 }
 
-/** The check, whole: why it failed, in words a person can be shown, or that it passed and whether a turn was run. */
 export async function check(
   copy: { version?: string; program: string; library?: string },
   drivers: string,

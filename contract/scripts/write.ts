@@ -10,10 +10,6 @@ import {
   routes,
 } from '../src/index.ts';
 
-/**
- * Writes the contract's documents from its declarations: `openapi.json` (the engine's routes) and
- * `conversation.schema.json` (what a conversation's WebSocket carries, which the routes document refers to).
- */
 const folder = (name: string) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const write = (name: string, document: unknown) =>
   writeFileSync(folder(name), `${JSON.stringify(document, null, 2)}\n`);

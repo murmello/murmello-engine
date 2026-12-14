@@ -1,11 +1,5 @@
 import type { PanelName, PanelRow, PanelSection } from '../../protocol.js';
 
-/**
- * What Claude Code's own dialogs show (`/usage`, `/status`, `/memory` …), as its SDK answers each, in sections of plain
- * lines for the app's panels. Every answer is read as an untrusted shape: what isn't there, or isn't what it should be,
- * is left out. The host bounds the result (`boundPanel`).
- */
-
 type Json = Record<string, unknown>;
 const record = (value: unknown): Json =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Json) : {};
@@ -15,13 +9,11 @@ const words = (value: unknown): string | undefined =>
 const count = (value: unknown): number | undefined =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 
-/** A count of tokens as people read it: 950, 1.2k, 3.4M. */
 export function tokens(value: number): string {
   if (value < 1000) return `${Math.round(value)}`;
   if (value < 1e6) return `${(value / 1000).toFixed(value < 10_000 ? 1 : 0).replace(/\.0$/, '')}k`;
   return `${(value / 1e6).toFixed(1).replace(/\.0$/, '')}M`;
 }
-/** A span of time as people read it: 45s, 3m 12s, 2h 5m. */
 function duration(ms: number): string {
   const seconds = Math.round(ms / 1000);
   if (seconds < 60) return `${seconds}s`;
@@ -29,7 +21,6 @@ function duration(ms: number): string {
   if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
-/** A moment, in this computer's own time: "Dec 8, 7:00 PM". */
 function when(value: unknown): string | undefined {
   const at = typeof value === 'string' || typeof value === 'number' ? new Date(value) : null;
   if (!at || Number.isNaN(at.getTime())) return undefined;
@@ -42,7 +33,6 @@ const row = (label: string, value?: string, more: Partial<PanelRow> = {}): Panel
   ...(value ? { value } : {}),
   ...more,
 });
-/** Where a setting comes from, as Claude Code names its settings files. */
 const sources: Record<string, string> = {
   userSettings: 'User settings',
   projectSettings: 'Project settings',
@@ -59,7 +49,6 @@ const sourceOf = (value: unknown) => {
   return said ? (sources[said] ?? said) : undefined;
 };
 
-/** The rate limits Claude Code names, by the window each counts over: the ones it keeps for promotions are left out. */
 const windows: Record<string, string> = {
   five_hour: '5-hour limit',
   seven_day: '7-day limit',
@@ -224,7 +213,6 @@ function plugins(said: Json): PanelSection[] {
   return [{ rows: rows.length ? rows : [row('No plugins are installed')] }];
 }
 
-/** Each restriction of Claude Code's sandbox, named. */
 const restrictions: Record<string, string> = {
   fs_deny_read: 'Can’t read',
   fs_allow_read: 'May read',
@@ -267,7 +255,6 @@ function outputStyles(said: Json): PanelSection[] {
   ];
 }
 
-/** A dialog's answer as sections; `billed`: the session's tokens are paid one by one, so its cost is said. */
 export function panelSections(name: PanelName, answer: unknown, billed: boolean): PanelSection[] {
   const said = record(answer);
   switch (name) {

@@ -3,23 +3,16 @@ import { agentRouteSchemas } from './agent-routes.ts';
 import { agentId, agentRecord, boardId, recordRevision, runtimeType } from './agents.ts';
 import { type Refusal, type Route, route } from './route.ts';
 
-/**
- * Boards: canvases of the agents on this computer. An agent is on at most one board; its card's frame is presentation,
- * kept in the board's layout. Lines between agents say what one may do to another (give it a task, send it a message),
- * and the board's own chat is an agent the person talks to about the whole board. Declared in the agents document.
- */
 const named = <T extends z.ZodType>(schema: T, id: string, description: string, examples?: unknown[]): T => {
   agentRouteSchemas.add(schema, { id, description, ...(examples ? { examples } : {}) });
   return schema;
 };
-/** A board's name: trimmed, then 1 to 60 characters, and no NUL. */
 const boardName = z
   .string()
   .trim()
   .refine((name) => [...name].length >= 1 && [...name].length <= 60, { message: 'a board name is 1 to 60 characters' })
   .refine((name) => !name.includes('\0'), { message: 'a board name has no NUL' });
 
-/** The block kinds a card may be: each is added here as it is built. */
 export const boardCardKinds = ['agent'] as const;
 const coordinate = z.number().finite();
 const extent = z.number().finite().positive();
@@ -56,17 +49,12 @@ export const boardCard = named(
   ],
 );
 
-/**
- * Which of the app's team colours each joined agent's set wears, numbered from 1. Apps choose them and keep them here,
- * so every app shows a team in the same one.
- */
 export const boardTints = named(
   z.record(agentId, z.number().int().min(1).max(16)),
   'BoardTints',
   'Which of the app’s team colours each joined agent’s set wears, by the agent’s id, numbered from 1.',
 );
 
-/** The most a layout may hold: cards, and its size as JSON (UTF-8 bytes). */
 export const boardLayoutMaxCards = 200;
 export const boardLayoutMaxBytes = 64 * 1024;
 
@@ -81,7 +69,6 @@ export const boardLayout = named(
   'A board’s canvas: its cards, its team colours, and any field an app keeps there, which a save leaves as it is.',
 );
 
-/** What a line from A to B lets A do to B. A new line gets both. B's answers come back without a line. */
 export const linePermissions = ['delegate_task', 'send_message'] as const;
 export const boardEdgesMax = 400;
 

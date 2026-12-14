@@ -13,21 +13,13 @@ import { serve } from './mcp.ts';
 import { ago, conversationText, doing, pairs, table, tilde, waitsFor } from './text.ts';
 import { type Until, untils, waitFor } from './wait.ts';
 
-/**
- * The commands. Each answers one JSON document (what `--json` prints) and the same as plain text; or nothing, for one
- * that serves until stopped (`mcp`).
- */
-
 export type Values = Record<string, string | boolean | (string | boolean)[] | undefined>;
 export type Input = { positionals: string[]; values: Values };
-/** `note` goes to stderr, with the text alone, so the text on stdout stays what a script reads. */
 export type Answer = { json: unknown; text: string; note?: string; exit?: 0 | 1 };
 
 export type Command = {
-  /** How it is called, after `murmello `. */
   usage: string;
   summary: string;
-  /** Each option's line in its help. */
   help?: string[];
   options?: ParseArgsOptionsConfig;
   run(input: Input): Promise<Answer | null>;
@@ -38,7 +30,6 @@ const text = (values: Values, name: string): string | undefined => {
   return typeof value === 'string' ? value : undefined;
 };
 
-/** A whole number from `min` to `max`, or a usage failure naming the option. */
 function whole(value: string | undefined, option: string, min: number, max: number): number | undefined {
   if (value === undefined) return undefined;
   const number = Number(value);
@@ -47,7 +38,6 @@ function whole(value: string | undefined, option: string, min: number, max: numb
   return number;
 }
 
-/** The positional at `at`, or a usage failure saying what it is. */
 function positional(input: Input, at: number, what: string): string {
   const value = input.positionals[at];
   if (value === undefined) throw usage(`Missing ${what}`);
@@ -81,13 +71,11 @@ const delivered: Record<SentMessage['delivery'], string> = {
   duplicate: 'It had been delivered already.',
 };
 
-/** What an agent waiting for the person waits on: an approval, a question, or a shell by its name. */
 const waitingOn = (agent: Agent | null) => {
   const what = agent?.waiting?.what ?? agent?.waitingTerminals[0]?.session;
   return what ? `: ${what}` : '';
 };
 
-/** What a level lets the person's other computers do on this one, as `remote` says it. */
 const levelWords: Record<RemoteLevel, string> = {
   off: 'your other computers can’t reach this one’s agents',
   view: 'your other computers can read this one’s agents',
@@ -109,7 +97,6 @@ export const commands: Record<string, Command> = {
       try {
         agents = await client.agents();
       } catch (error) {
-        // A caller without `read`, or bound to one agent, can't list them.
         if (!(error instanceof EngineError && error.status === 403)) throw error;
       }
       const counts: Partial<Record<Agent['state'], number>> = {};
@@ -354,7 +341,6 @@ export const commands: Record<string, Command> = {
         return { json: { runtime }, text: `${runtime.name}: looking for releases on its own is ${auto}.` };
       }
       let runtime = await client.lookForRuntimeUpdate(found.type);
-      // Fetching a release and checking it takes minutes; the engine says when it is through.
       while (runtime.update?.checking) {
         await new Promise((resolve) => setTimeout(resolve, 2_000));
         runtime = (await client.runtimes()).find((each) => each.type === found.type) ?? runtime;

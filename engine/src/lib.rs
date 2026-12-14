@@ -1,7 +1,3 @@
-//! The Murmello engine: one per computer. It keeps the person's agents and boards, runs each agent's coding agent
-//! through its driver, and serves all of it to the apps on this computer through the API the contract declares
-//! (`contract/openapi.json`). It listens on loopback alone, and answers only a caller that presents its token.
-
 pub mod api;
 pub mod autostart;
 pub mod command;
@@ -31,16 +27,11 @@ pub mod worktree;
 
 pub use serve::serve;
 
-/// The engine's version, as `GET /v1/engine` says it.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// The contract this engine speaks: the API document it was built with (`contract/openapi.json`), and what a
-/// conversation's connection carries (`contract/conversation.schema.json`). `murmello engine contract` prints them.
 pub const CONTRACT: &str = include_str!("../../contract/openapi.json");
 pub const CONVERSATION_CONTRACT: &str = include_str!("../../contract/conversation.schema.json");
 
-/// The contract's generation and revision, as the document's own version says them (`<generation>.<revision>`): what the engine states
-/// for an app to check before it uses it (`contract/src/version.ts`).
 pub fn contract_version() -> (u32, u32) {
     #[derive(serde::Deserialize)]
     struct Document {
@@ -58,7 +49,6 @@ pub fn contract_version() -> (u32, u32) {
     *VERSION
 }
 
-/// Now, as the API writes a time: ISO 8601 in UTC, to the millisecond.
 pub fn now() -> String {
     jiff::Timestamp::now().round(jiff::Unit::Millisecond).unwrap_or_else(|_| jiff::Timestamp::now()).to_string()
 }

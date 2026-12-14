@@ -1,14 +1,8 @@
 import type { TurnUsage } from './protocol.js';
 
-/**
- * How full an agent's context is, and what a turn spent, for the app and the log. Each runtime says it its own way; here it becomes one shape. The runtime
- * is the person's own program, so what it says is untrusted: bounded counts, nothing else.
- */
-
 export type ContextUsage = {
   used: number;
   size: number;
-  /** What fills it, once asked: its instructions, tools, notes, messages, and the room left. */
   parts?: { name: string; tokens: number; kind: 'used' | 'free' | 'buffer' }[];
   files?: { path: string; tokens: number }[];
   skills?: { name: string; tokens: number }[];
@@ -18,7 +12,6 @@ export type ContextUsage = {
 const maximumTokens = 1e9;
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
-/** Tokens in the context and its window, or null when either isn't a sane count. */
 export function contextUsage(used: unknown, size: unknown): ContextUsage | null {
   if (!finite(used) || !finite(size) || used < 0 || size <= 0 || used > maximumTokens || size > maximumTokens)
     return null;
@@ -29,7 +22,6 @@ const count = (value: unknown): number | null =>
   finite(value) && value >= 0 && value <= maximumTokens ? Math.round(value) : null;
 const words = (value: unknown, most: number): string | null =>
   typeof value === 'string' && value.length > 0 ? value.slice(0, most) : null;
-/** Up to `most` rows a runtime said, each with a name (`key`) and a count of tokens, the ones with none left out. */
 function rows(said: unknown, key: string, most: number, longest = 200): { name: string; tokens: number }[] {
   if (!Array.isArray(said)) return [];
   const kept: { name: string; tokens: number }[] = [];
@@ -42,8 +34,6 @@ function rows(said: unknown, key: string, most: number, longest = 200): { name: 
   return kept;
 }
 
-/** What fills a context, as a runtime said it: its parts in the window (the room left and the reserve too), the notes it
- *  read, its skills, and its MCP servers' tools summed by server; null when its counts aren't sane. */
 export function contextParts(said: {
   used: unknown;
   size: unknown;
@@ -76,17 +66,12 @@ export function contextParts(said: {
   };
 }
 
-/** At most this many dollars, and this many milliseconds (about eleven days), in one turn. */
 const maximumCost = 1e6;
 const maximumDuration = 1e9;
 const bounded = (value: unknown, most: number): number | undefined =>
   finite(value) && value >= 0 && value <= most ? value : undefined;
 const toMillionths = (value: number) => Math.round(value * 1e6) / 1e6;
 
-/**
- * What one turn spent, from what its runtime said, or null when its token counts aren't sane. Any other value that isn't
- * a sane count is left out.
- */
 export function turnUsage(said: {
   inputTokens: unknown;
   outputTokens: unknown;
@@ -115,10 +100,6 @@ export function turnUsage(said: {
   };
 }
 
-/**
- * Two parts of one turn as one (a turn that took up a message handed to it mid-turn is answered in two parts): the counts
- * added, the latest model. A count only one part has is left out, as the sum would say less than was spent.
- */
 export function addUsage(before: TurnUsage | null, after: TurnUsage | null): TurnUsage | null {
   if (!before || !after) return before ?? after;
   const sum = (a: number | undefined, b: number | undefined) =>
