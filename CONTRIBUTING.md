@@ -26,7 +26,8 @@ The same checks run on every push and pull request.
 
 - **One way to format.** Biome formats and lints TypeScript, JavaScript and JSON; rustfmt and Clippy hold the Rust.
   Don't argue with the formatter; change its settings in one place if something should change.
-- **Small, readable parts.** A file does one thing. Comments say how and why the code behaves, not who asked for it.
+- **Small, readable parts.** A file does one thing.
+- **No comments.** Names say what code does. Only what a tool reads stays: shebangs and lint or compiler directives.
 - **No secrets and no personal data** in code, tests, fixtures or comments. They come from configuration or the
   environment.
 - **Remove what your change makes unused.** No commented-out code, no debug scripts.
