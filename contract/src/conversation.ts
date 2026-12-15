@@ -35,21 +35,15 @@ export const promptSender = named(
   z.object({
     agent: agentId,
     name: z.string().min(1).max(80),
-    handle: z
-      .string()
-      .regex(/^[a-z0-9-]{1,48}$/)
-      .describe(
-        'Its handle on the board: from its name, made unique on the board. `workspace` for the Workspace agent, which is on none',
-      ),
     workspace: z
       .literal(true)
       .optional()
       .describe(
-        'Set when it is the Workspace agent (`workspaceSendMessage`): no line leads back to it, and it reads the answer in the conversation',
+        'Set when it is the Workspace agent (`workspaceSendMessage`): it can’t be messaged back, and it reads the answer in the conversation',
       ),
   }),
   'PromptSender',
-  'Who a turn delivered from another agent is from: one on its board, or the Workspace agent.',
+  'Who a turn delivered from another agent is from.',
 );
 
 export const command = named(
@@ -435,7 +429,7 @@ export const conversationState = named(
       .min(1)
       .optional()
       .describe(
-        'How many messages wait for the conversation to be idle (sent with `sendMessage` or `sendAsAgent`, or a steer the turn ended without reading): they go as turns of their own, in the order they came. Absent when none wait; Stop drops them, and a `messages_dropped` notice says so',
+        'How many messages wait for the conversation to be idle (sent with `sendMessage` or `workspaceSendMessage`, or a steer the turn ended without reading): they go as turns of their own, in the order they came. Absent when none wait; Stop drops them, and a `messages_dropped` notice says so',
       ),
     queued: z
       .array(z.object({ id: messageId, text }))

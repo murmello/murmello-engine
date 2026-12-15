@@ -8,7 +8,6 @@ const named = <T extends z.ZodType>(schema: T, id: string, description: string, 
 };
 
 export const agentId = z.string().regex(/^agt-[0-9a-f]{12}$/);
-export const boardId = z.string().regex(/^brd-[0-9a-f]{12}$/);
 export const profileId = z.string().regex(/^prf-[0-9a-f]{12}$/);
 export const ownProfile = 'own';
 export const workspaceProfile = 'prf-000000000000';
@@ -131,7 +130,6 @@ export const agentRecord = named(
       .describe(
         'Where its coding agent’s session is now, a full path, when it changed its working folder to somewhere other than its worktree or its folder; null while it is there. Its files and git are still read where it works',
       ),
-    board: boardId.nullable(),
     activity: agentActivity.nullable().describe('What it is doing now; null between turns'),
     waiting: z
       .object({

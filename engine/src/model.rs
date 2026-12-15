@@ -121,7 +121,6 @@ pub struct AgentRecord {
     pub worktree: Option<AgentWorktree>,
     #[serde(default)]
     pub directory: Option<String>,
-    pub board: Option<String>,
     pub activity: Option<Activity>,
     pub waiting: Option<Waiting>,
     pub waiting_terminals: Vec<WaitingTerminal>,
@@ -148,36 +147,6 @@ pub struct Profile {
     pub created_at: String,
     pub updated_at: String,
     pub directory: String,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LinePermission {
-    DelegateTask,
-    SendMessage,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct BoardEdge {
-    pub from: String,
-    pub to: String,
-    pub may: Vec<LinePermission>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Board {
-    pub id: String,
-    pub name: String,
-    pub position: u32,
-    pub revision: u64,
-    pub layout: Value,
-    pub layout_version: u32,
-    pub edges: Vec<BoardEdge>,
-    pub edges_version: u32,
-    pub lead: Option<String>,
-    pub chat: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

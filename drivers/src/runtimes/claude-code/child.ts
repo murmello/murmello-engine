@@ -6,7 +6,6 @@ import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type * as claudeSdk from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { listPeers, peerToolText, sendMessage } from '../../peers.js';
 import { engineFrom, listShells, readShell, readShellCommands, shellToolText } from '../../shells.js';
 import { type GivenServer, givenServers } from '../../tool-servers.js';
 import { widgetBytes, widgetGuide, widgetToolText } from '../../widgets.js';
@@ -706,43 +705,12 @@ function workspaceTools(sdk: typeof claudeSdk, engine: NonNullable<ReturnType<ty
   };
 }
 
-function peerTools(sdk: typeof claudeSdk, engine: NonNullable<ReturnType<typeof engineFrom>>) {
-  return {
-    tools: [
-      sdk.tool(
-        'list_peers',
-        peerToolText.list,
-        {},
-        () => said(() => listPeers(engine), "The other agents couldn't be listed"),
-        readOnly,
-      ),
-      sdk.tool(
-        'send_message',
-        peerToolText.send,
-        {
-          to: z.string().min(1).max(64).describe('The agent it goes to: its handle, as list_peers names it, or its id'),
-          text: z.string().min(1).max(100_000).describe('The message, as the other agent will read it'),
-          wait_for_idle: z
-            .boolean()
-            .optional()
-            .describe(
-              'Wait until the other agent has finished what it is doing, rather than reach it at its next step',
-            ),
-        },
-        ({ to, text, wait_for_idle }) =>
-          said(() => sendMessage(engine, to, text, wait_for_idle === true), "The message wasn't sent"),
-      ),
-    ],
-    allowed: ['mcp__murmello__list_peers', 'mcp__murmello__send_message'],
-  };
-}
-
 function shellTools(
   sdk: typeof claudeSdk,
   engine: NonNullable<ReturnType<typeof engineFrom>>,
   workspace: boolean,
 ): Record<string, unknown> {
-  const others = workspace ? workspaceTools(sdk, engine) : peerTools(sdk, engine);
+  const others = workspace ? workspaceTools(sdk, engine) : { tools: [], allowed: [] };
   const server = sdk.createSdkMcpServer({
     name: 'murmello',
     version: '1.0.0',

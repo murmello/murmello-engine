@@ -178,8 +178,7 @@ export const workspaceRoutes: readonly Route[] = [
     path: '/v1/agents/{id}/workspace/agents/{other}/messages',
     group: workspace,
     summary: 'The Workspace agent sends another agent a message',
-    description:
-      'Delivered as `sendMessage` delivers, the `user` event carrying `from` with `workspace` set. No board or line is asked for.',
+    description: 'Delivered as `sendMessage` delivers, the `user` event carrying `from` with `workspace` set.',
     params: otherPath,
     body: workspaceSendRequest,
     answers: { 202: messageSent },

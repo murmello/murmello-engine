@@ -14,7 +14,6 @@ use crate::model::{AgentRecord, AgentRuntime, AgentState, BaseWord, RuntimeType,
 use crate::{drivers, ended, ids, runtimes, terminal_agents, worktree};
 
 const AGENT_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "agent_not_found");
-const BOARD_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "board_not_found");
 
 pub fn routes() -> Router<Arc<Engine>> {
     Router::new()
@@ -23,7 +22,6 @@ pub fn routes() -> Router<Arc<Engine>> {
         .route("/v1/agents/{id}/purge", post(delete))
         .route("/v1/agents/{id}/name", put(rename))
         .route("/v1/agents/{id}/title", put(title))
-        .route("/v1/agents/{id}/board", post(set_board))
         .route("/v1/agents/{id}/start", post(start))
         .route("/v1/agents/{id}/restart", post(restart))
         .route("/v1/agents/{id}/conversation", get(super::conversation::open))
@@ -82,7 +80,6 @@ pub(super) struct CreateRequest {
     title: Option<String>,
     mode: Option<String>,
     model: Option<ModelRequest>,
-    board: Option<String>,
     command: Option<Vec<String>>,
     sandbox: Option<bool>,
     profile: Option<String>,
@@ -161,11 +158,6 @@ pub(super) async fn make(engine: &Engine, request: CreateRequest) -> Result<Agen
     let command = command_of(&request)?;
     let profile = profile_of(engine, &request)?;
     let folder = folder_of(&request.folder).ok_or(Refusal(StatusCode::NOT_FOUND, "folder_not_found"))?;
-    if let Some(board) = &request.board
-        && engine.store.board(board).is_none()
-    {
-        return Err(BOARD_NOT_FOUND);
-    }
     let runtime = runtimes::get(&request.runtime).await.ok_or(Refusal(StatusCode::CONFLICT, "runtime_missing"))?;
     let Some(version) = runtime.installed.clone() else {
         return Err(Refusal(StatusCode::CONFLICT, "runtime_missing"));
@@ -214,7 +206,6 @@ pub(super) async fn make(engine: &Engine, request: CreateRequest) -> Result<Agen
         folder: folder.to_string_lossy().into_owned(),
         worktree,
         directory: None,
-        board: request.board,
         activity: None,
         waiting: None,
         waiting_terminals: Vec::new(),
@@ -407,30 +398,6 @@ async fn title(State(engine): Shared, Param(id): Param<String>, Body(said): Body
     let name: String = line.chars().take(MOST_NAME).collect();
     if !agent.named && agent.name != name {
         agent.name = name;
-        save(&engine, &mut agent);
-    }
-    agent_answer(StatusCode::OK, &agent)
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BoardRequest {
-    board: Option<String>,
-}
-
-async fn set_board(State(engine): Shared, Param(id): Param<String>, Body(request): Body<Value>) -> Answer {
-    let mut agent = found(&engine, &id)?;
-    if request.get("board").is_none() {
-        return Err(INVALID_REQUEST);
-    }
-    let request: BoardRequest = serde_json::from_value(request).map_err(|_| INVALID_REQUEST)?;
-    if let Some(board) = &request.board
-        && engine.store.board(board).is_none()
-    {
-        return Err(BOARD_NOT_FOUND);
-    }
-    if agent.board != request.board {
-        agent.board = request.board;
         save(&engine, &mut agent);
     }
     agent_answer(StatusCode::OK, &agent)

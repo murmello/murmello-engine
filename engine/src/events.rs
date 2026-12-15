@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::sync::broadcast;
 
 use crate::hooks::Hooks;
-use crate::model::{AgentRecord, AgentState, Board};
+use crate::model::{AgentRecord, AgentState};
 use crate::store::Store;
 
 #[derive(Clone, Debug, Serialize)]
@@ -17,10 +17,6 @@ pub enum Event {
     Agent { agent: Box<AgentRecord> },
     #[serde(rename = "agent.removed")]
     AgentRemoved { id: String },
-    #[serde(rename = "board")]
-    Board { board: Box<Board> },
-    #[serde(rename = "board.removed")]
-    BoardRemoved { id: String },
 }
 
 impl Event {
@@ -28,8 +24,6 @@ impl Event {
         match self {
             Event::Agent { agent } => ("agent", &agent.id),
             Event::AgentRemoved { id } => ("agent.removed", id),
-            Event::Board { board } => ("board", &board.id),
-            Event::BoardRemoved { id } => ("board.removed", id),
         }
     }
 }
@@ -106,7 +100,6 @@ impl Events {
                 seen.remove(id);
                 Vec::new()
             }
-            Event::Board { .. } | Event::BoardRemoved { .. } => Vec::new(),
         };
         let (kind, subject) = event.marker();
         let seq = self.shared.journal.keep_event(&at, kind, subject, "");
@@ -129,10 +122,6 @@ impl Events {
 
     pub fn agent(&self, agent: &AgentRecord) {
         self.send(Event::Agent { agent: Box::new(agent.clone()) });
-    }
-
-    pub fn board(&self, board: &Board) {
-        self.send(Event::Board { board: Box::new(board.clone()) });
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Said> {
@@ -180,8 +169,7 @@ impl Events {
     fn record(&self, kind: &str, id: &str) -> Option<Value> {
         let event = match kind {
             "agent" => Event::Agent { agent: Box::new(self.shared.journal.agent(id)?) },
-            "board" => Event::Board { board: Box::new(self.shared.journal.board(id)?) },
-            "agent.removed" | "board.removed" => return Some(json!({ "type": kind, "id": id })),
+            "agent.removed" => return Some(json!({ "type": kind, "id": id })),
             _ => return None,
         };
         serde_json::to_value(event).ok()

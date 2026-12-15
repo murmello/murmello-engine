@@ -5,7 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-use crate::model::{AgentRecord, Board, Profile, Start};
+use crate::model::{AgentRecord, Profile, Start};
 use crate::tokens::Token;
 
 pub struct Store {
@@ -17,7 +17,6 @@ const MIGRATIONS: &[&str] = &[
     CREATE TABLE revision (n INTEGER NOT NULL);
     INSERT INTO revision (n) VALUES (0);
     CREATE TABLE agent (id TEXT PRIMARY KEY, created_at TEXT NOT NULL, record TEXT NOT NULL);
-    CREATE TABLE board (id TEXT PRIMARY KEY, position INTEGER NOT NULL, record TEXT NOT NULL);
     CREATE TABLE agent_start (id TEXT PRIMARY KEY REFERENCES agent (id) ON DELETE CASCADE, start TEXT NOT NULL);
     CREATE TABLE agent_seen (id TEXT PRIMARY KEY REFERENCES agent (id) ON DELETE CASCADE, n INTEGER NOT NULL);
 ",
@@ -152,28 +151,6 @@ impl Store {
 
     pub fn remove_agent(&self, id: &str) {
         self.lock().execute("DELETE FROM agent WHERE id = ?1", [id]).expect("removing an agent");
-    }
-
-    pub fn boards(&self) -> Vec<Board> {
-        self.all("SELECT record FROM board ORDER BY position")
-    }
-
-    pub fn board(&self, id: &str) -> Option<Board> {
-        self.one("SELECT record FROM board WHERE id = ?1", id)
-    }
-
-    pub fn put_board(&self, board: &Board) {
-        self.lock()
-            .execute(
-                "INSERT INTO board (id, position, record) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (id) DO UPDATE SET position = excluded.position, record = excluded.record",
-                params![board.id, board.position, json(board)],
-            )
-            .expect("writing a board");
-    }
-
-    pub fn remove_board(&self, id: &str) {
-        self.lock().execute("DELETE FROM board WHERE id = ?1", [id]).expect("removing a board");
     }
 
     pub fn profiles(&self) -> Vec<Profile> {

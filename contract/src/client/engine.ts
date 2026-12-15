@@ -2,7 +2,6 @@ import { type EngineFit, engineFit } from '../version.ts';
 import { type EngineEvents, type EventHandlers, type EventOptions, followEvents } from './events.ts';
 import type {
   Agent,
-  Board,
   ConversationPage,
   EngineDescription,
   FolderList,
@@ -233,10 +232,6 @@ export class EngineClient {
 
   async inbox(): Promise<InboxItem[]> {
     return (await this.call<{ items: InboxItem[] }>('GET', '/v1/inbox')).items;
-  }
-
-  async boards(): Promise<Board[]> {
-    return (await this.call<{ boards: Board[] }>('GET', '/v1/boards')).boards;
   }
 
   async terminals(agent: string): Promise<Terminal[]> {

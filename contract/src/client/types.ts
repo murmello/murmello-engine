@@ -2,7 +2,6 @@ import type { z } from 'zod';
 import type {
   agentRecord,
   approval,
-  boardRecord,
   caller,
   conversationEvent,
   conversationEvents,
@@ -27,7 +26,6 @@ import type {
 } from '../index.ts';
 
 export type Agent = z.infer<typeof agentRecord>;
-export type Board = z.infer<typeof boardRecord>;
 export type NewAgent = z.input<typeof createAgentRequest>;
 export type ForkedAgent = z.infer<typeof forkedAgent>;
 export type Approval = z.infer<typeof approval>;

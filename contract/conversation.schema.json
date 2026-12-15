@@ -1191,21 +1191,15 @@
           "minLength": 1,
           "maxLength": 80
         },
-        "handle": {
-          "type": "string",
-          "pattern": "^[a-z0-9-]{1,48}$",
-          "description": "Its handle on the board: from its name, made unique on the board. `workspace` for the Workspace agent, which is on none"
-        },
         "workspace": {
-          "description": "Set when it is the Workspace agent (`workspaceSendMessage`): no line leads back to it, and it reads the answer in the conversation",
+          "description": "Set when it is the Workspace agent (`workspaceSendMessage`): it can’t be messaged back, and it reads the answer in the conversation",
           "type": "boolean",
           "const": true
         }
       },
       "required": [
         "agent",
-        "name",
-        "handle"
+        "name"
       ]
     },
     "Question": {
@@ -1561,7 +1555,7 @@
           }
         },
         "held": {
-          "description": "How many messages wait for the conversation to be idle (sent with `sendMessage` or `sendAsAgent`, or a steer the turn ended without reading): they go as turns of their own, in the order they came. Absent when none wait; Stop drops them, and a `messages_dropped` notice says so",
+          "description": "How many messages wait for the conversation to be idle (sent with `sendMessage` or `workspaceSendMessage`, or a steer the turn ended without reading): they go as turns of their own, in the order they came. Absent when none wait; Stop drops them, and a `messages_dropped` notice says so",
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991

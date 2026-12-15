@@ -21,7 +21,6 @@ use crate::tokens::Caller;
 const FORBIDDEN: Refusal = Refusal(StatusCode::FORBIDDEN, "forbidden");
 const PROFILE_FAILED: Refusal = Refusal(StatusCode::CONFLICT, "profile_failed");
 
-const HANDLE: &str = "workspace";
 const ENTRIES: usize = 30;
 const MOST_ENTRIES: usize = 200;
 const MOST_SAID: usize = 4000;
@@ -78,7 +77,7 @@ fn other_agent(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {
 }
 
 fn sender(agent: &AgentRecord) -> Value {
-    json!({ "agent": agent.id, "name": agent.name, "handle": HANDLE, "workspace": true })
+    json!({ "agent": agent.id, "name": agent.name, "workspace": true })
 }
 
 async fn list(State(engine): Shared, Param(id): Param<String>) -> Answer {

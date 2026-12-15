@@ -7,7 +7,6 @@ import {
   agentSchemas,
   agentStates,
   agentWorktree,
-  boardId,
   branchName,
   ownProfile,
   profileId,
@@ -127,7 +126,6 @@ export const createAgentRequest = named(
         .strict()
         .optional()
         .describe('Its first model and effort'),
-      board: boardId.optional(),
       sandbox: z
         .boolean()
         .optional()
@@ -209,11 +207,6 @@ const reportTitleRequest = named(
   z.object({ title: z.string().min(1).max(200) }).strict(),
   'ReportTitleRequest',
   'The title of an agent’s session, as its coding agent has it.',
-);
-const agentBoardRequest = named(
-  z.object({ board: boardId.nullable() }).strict(),
-  'AgentBoardRequest',
-  'The board an agent goes on, or null to take it off one.',
 );
 const attachmentQuery = z
   .object({
@@ -319,42 +312,10 @@ export const sendMessageRequest = named(
   'SendMessageRequest',
   'A message for an agent, as if the person typed it.',
 );
-export const sendAsAgentRequest = named(
-  z
-    .object({
-      to: z
-        .string()
-        .min(1)
-        .max(64)
-        .describe('The agent it goes to: its id, or its handle on the board (`PromptSender`)'),
-      text: messageText,
-      when: messageWhen.optional(),
-    })
-    .strict(),
-  'SendAsAgentRequest',
-  'A message from one agent to another on its board.',
-);
 export const messageSent = named(
   z.object({ id: messageId, delivery }),
   'MessageSent',
   'A message the agent’s conversation took: its id (the `user` event it becomes carries it in `ids`) and what became of it.',
-);
-const peerList = named(
-  z.object({
-    peers: z.array(
-      z.object({
-        agent: agentId,
-        name: z.string(),
-        handle: z.string().describe('Its handle on the board'),
-        state: z.enum(agentStates),
-        may: z
-          .array(z.enum(['delegate_task', 'send_message']))
-          .describe('What the agent may do to it: what the line between them carries, or everything for the lead'),
-      }),
-    ),
-  }),
-  'PeerList',
-  'The agents on its board an agent may send a message to, in the order they were made; ended ones left out.',
 );
 
 const terminalPath = z.object({ id: agentId, name: z.string().regex(terminalNamePattern) }).strict();
@@ -1131,7 +1092,6 @@ export const agentRoutes: readonly Route[] = [
     answers: { 201: agentAnswer },
     refusals: [
       refuse(404, 'folder_not_found', 'No folder at that path'),
-      refuse(404, 'board_not_found', 'No board has that id'),
       refuse(404, 'profile_not_found', 'No profile has that id'),
       refuse(409, 'runtime_missing', "That coding agent isn't installed on this machine, or no driver drives it"),
       refuse(409, 'runtime_too_old', 'That coding agent is older than the release its driver speaks'),
@@ -1146,7 +1106,7 @@ export const agentRoutes: readonly Route[] = [
     group: agents,
     summary: 'Forks an agent’s conversation into a new agent, up to one of its events',
     description:
-      'The new agent holds a copy of the conversation up to that event, with a session of its coding agent’s own that remembers it; the source carries on untouched. It is made as `createAgent` makes one, copied from the source: the same coding agent, profile, mode, model and effort, sandboxed if the source is, on no board, and working in the folder the source’s coding agent was started in, as it is (a worktree of the source’s is worked in, not made again). It runs once its conversation is opened. Needs `start`.',
+      'The new agent holds a copy of the conversation up to that event, with a session of its coding agent’s own that remembers it; the source carries on untouched. It is made as `createAgent` makes one, copied from the source: the same coding agent, profile, mode, model and effort, sandboxed if the source is, and working in the folder the source’s coding agent was started in, as it is (a worktree of the source’s is worked in, not made again). It runs once its conversation is opened. Needs `start`.',
     params: agentPath,
     body: forkAgentRequest,
     answers: { 201: forkedAgent },
@@ -1220,17 +1180,6 @@ export const agentRoutes: readonly Route[] = [
     params: agentPath,
     answers: { 202: restartAnswer },
     refusals: [agentNotFound, refuse(409, 'agent_state_conflict', "It can't restart from where it is")],
-  }),
-  route({
-    operation: 'setAgentBoard',
-    method: 'POST',
-    path: '/v1/agents/{id}/board',
-    group: agents,
-    summary: 'Puts an agent on a board, or takes it off one',
-    params: agentPath,
-    body: agentBoardRequest,
-    answers: { 200: agentAnswer },
-    refusals: [agentNotFound, refuse(404, 'board_not_found', 'No board has that id')],
   }),
   route({
     operation: 'renameAgent',
@@ -1331,34 +1280,6 @@ export const agentRoutes: readonly Route[] = [
       refuse(409, 'agent_ended', 'It has ended'),
       refuse(409, 'agent_unavailable', 'Its conversation couldn’t be started, or didn’t answer'),
     ],
-  }),
-  route({
-    operation: 'sendAsAgent',
-    method: 'POST',
-    path: '/v1/agents/{id}/send',
-    group: live,
-    summary: 'This agent sends a message to another agent on its board, along the board’s lines',
-    description:
-      'Allowed when both are on the same board and a line from this agent to the other carries `send_message`, or one from the other to this agent does (an answer goes back without a line of its own), or either of them leads the board. Delivered as `sendMessage` delivers, the `user` event carrying `from`. Needs `peer`: an agent’s own driver holds it.',
-    params: agentPath,
-    body: sendAsAgentRequest,
-    answers: { 202: messageSent },
-    refusals: [
-      agentNotFound,
-      refuse(403, 'no_line', 'They aren’t on the same board, or no line there lets this agent send to the other'),
-      refuse(409, 'agent_ended', 'The agent it goes to has ended'),
-      refuse(409, 'agent_unavailable', 'The other agent’s conversation couldn’t be started, or didn’t answer'),
-    ],
-  }),
-  route({
-    operation: 'listPeers',
-    method: 'GET',
-    path: '/v1/agents/{id}/peers',
-    group: live,
-    summary: 'The agents on its board this agent may send a message to (`sendAsAgent`)',
-    params: agentPath,
-    answers: { 200: peerList },
-    refusals: [agentNotFound],
   }),
   route({
     operation: 'listTerminals',

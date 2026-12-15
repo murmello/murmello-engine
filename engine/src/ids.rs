@@ -13,10 +13,6 @@ pub fn agent() -> String {
     format!("agt-{}", random_hex(6))
 }
 
-pub fn board() -> String {
-    format!("brd-{}", random_hex(6))
-}
-
 pub fn token_id() -> String {
     format!("tok-{}", random_hex(6))
 }
@@ -32,10 +28,6 @@ fn is_id(text: &str, prefix: &str) -> bool {
 
 pub fn is_agent(text: &str) -> bool {
     is_id(text, "agt-")
-}
-
-pub fn is_board(text: &str) -> bool {
-    is_id(text, "brd-")
 }
 
 pub fn profile() -> String {

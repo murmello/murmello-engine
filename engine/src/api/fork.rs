@@ -108,7 +108,6 @@ async fn fork(
         folder: drivers::launch_folder(&source).to_string_lossy().into_owned(),
         worktree: None,
         directory: None,
-        board: None,
         activity: None,
         waiting: None,
         waiting_terminals: Vec::new(),

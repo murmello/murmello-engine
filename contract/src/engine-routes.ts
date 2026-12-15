@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { agentPath, agentRouteSchemas } from './agent-routes.ts';
-import { agentId, agentRecord, boardId, runtimeType } from './agents.ts';
-import { boardRecord } from './board-routes.ts';
+import { agentId, agentRecord, runtimeType } from './agents.ts';
 import { conversationFeatures } from './conversation.ts';
 import { type Refusal, type Route, route } from './route.ts';
 
@@ -141,9 +140,6 @@ export const engineEvent = named(
     z.object({ type: z.literal('ping') }),
     z.object({ type: z.literal('agent'), seq, agent: agentRecord }),
     z.object({ type: z.literal('agent.removed'), seq, id: agentId }),
-    z.object({ type: z.literal('board'), seq, board: boardRecord }),
-    z.object({ type: z.literal('board.removed'), seq, id: boardId }),
-    z.object({ type: z.literal('tasks'), board: boardId.describe("Read that board's tasks again") }),
     z.object({ type: z.literal('resync').describe('Read every list again') }),
     z.object({ type: z.literal('agent.turn.started').describe('Its state became running'), ...happened }),
     z.object({
@@ -370,7 +366,7 @@ export const engineRoutes: readonly Route[] = [
     method: 'GET',
     path: '/v1/events',
     group: engine,
-    summary: 'The agents and boards as they change, and what happens to the agents',
+    summary: 'The agents as they change, and what happens to them',
     description: `A WebSocket, engine to app, one JSON message per text frame. Each event has a sequence number, \`seq\`, and the engine keeps its newest 10,000. It says \`hello\` first, with the latest \`seq\`: an app that opens without \`since\` then reads each list it shows once, and applies the frames that follow, keeping the copy of a record with the greater revision. To resume, an app opens with \`since\`, the last \`seq\` it saw: after \`hello\` it is sent every event after that one, in order (a record once, as it is now, at its latest change's place; one since removed not at all), then the live ones, none twice. \`resync\`: the engine no longer holds what the app missed (or \`since\` is newer than its latest, its data replaced), or more changed than the connection kept, so every list is read again. A \`ping\` every ${eventPingSeconds} s; nothing for ${eventSilentSeconds} s means the stream is gone.`,
     query: eventsQuery,
     answers: {},

@@ -20,7 +20,7 @@ write(
     {
       title: 'Murmello engine API',
       description:
-        'Every route an app uses on a machine’s Murmello engine: its agents and their conversation, terminals, ports, files, git and worktree; the boards; the coding agents installed; and its events. A refusal is `{ error: code }` with its status; each response lists its codes in x-codes. A WebSocket route says what its connection carries in x-websocket.',
+        'Every route an app uses on a machine’s Murmello engine: its agents and their conversation, terminals, ports, files, git and worktree; the coding agents installed; and its events. A refusal is `{ error: code }` with its status; each response lists its codes in x-codes. A WebSocket route says what its connection carries in x-websocket.',
       version: contractName(contractVersion),
     },
     routes,

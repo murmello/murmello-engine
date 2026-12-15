@@ -107,7 +107,7 @@ const continuationStart = continuation('').slice(0, continuation('').indexOf(':'
 export const fromAgent = (from: PromptSender, text: string) =>
   from.workspace
     ? `[A message from the Workspace agent, which the person uses to direct their agents. It reads what you reply here; you cannot message it back, so answer in your reply.]\n\n${text}`
-    : `[A message from ${from.name} (handle: ${from.handle}), another agent on your board. To answer, use your send_message tool with to: "${from.handle}".]\n\n${text}`;
+    : `[A message from ${from.name}, another agent. You cannot message it back.]\n\n${text}`;
 const _hostsOwn = (text: string) =>
   text.startsWith(continuationStart) || text.startsWith(resumption) || text.startsWith(answeredAfterRestartStart);
 

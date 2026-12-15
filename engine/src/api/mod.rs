@@ -1,5 +1,4 @@
 mod agents;
-mod boards;
 mod conversation;
 mod engine;
 mod files;
@@ -141,7 +140,6 @@ const NEEDS: &[(&str, &str, &[Scope])] = &[
     ("GET", "/v1/agents/{}/conversation", &[Scope::Read]),
     ("POST", "/v1/agents/{}/attachments", &[Scope::Send]),
     ("POST", "/v1/agents/{}/messages", &[Scope::Send]),
-    ("POST", "/v1/agents/{}/send", &[Scope::Peer]),
     ("POST", "/v1/agents/{}/worktree", &[Scope::Peer]),
     ("DELETE", "/v1/agents/{}/worktree", &[Scope::Peer]),
     ("PUT", "/v1/agents/{}/directory", &[Scope::Peer]),
@@ -210,7 +208,6 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .merge(engine::routes())
         .merge(agents::routes())
         .merge(fork::routes())
-        .merge(boards::routes())
         .merge(terminals::routes())
         .merge(files::routes())
         .merge(folders::routes())

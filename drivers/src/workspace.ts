@@ -1,4 +1,3 @@
-import { deliveryWords, stateWords } from './peers.js';
 import { type EngineAccess, engineUrl } from './shells.js';
 
 async function call(access: EngineAccess, method: 'GET' | 'POST', path: string, body?: unknown): Promise<unknown> {
@@ -18,6 +17,22 @@ async function call(access: EngineAccess, method: 'GET' | 'POST', path: string, 
     throw new Error(refusals[said?.error ?? ''] ?? said?.error ?? `the engine answered ${response.status}`);
   return said;
 }
+
+const stateWords: Record<string, string> = {
+  created: 'not started yet; a message starts it',
+  starting: 'starting',
+  running: 'working on a turn',
+  'waiting-user': 'waiting for the person',
+  idle: 'idle',
+  failed: 'failed to start; a message tries again',
+};
+
+const deliveryWords: Record<string, string> = {
+  turn: 'It was idle, and started working on your message.',
+  handed: 'It is working, and was handed your message to read at its next step.',
+  held: 'It is busy, so your message waits and goes to it as soon as it is idle.',
+  duplicate: 'It already had this message.',
+};
 
 const refusals: Record<string, string> = {
   agent_not_found: 'no agent has that id. Use list_agents to see the agents there are.',
