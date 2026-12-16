@@ -292,7 +292,7 @@ async fn restart(State(engine): Shared, Param(id): Param<String>) -> Answer {
     if matches!(agent.state, AgentState::Created | AgentState::Ended) {
         return Err(Refusal(StatusCode::CONFLICT, "agent_state_conflict"));
     }
-    drivers::stop(&engine, &id).await;
+    drop(drivers::stop(&engine, &id).await);
     match drivers::ensure(&engine, &agent).await {
         Ok(()) => drivers::follow(engine.clone(), id),
         Err(why) => {
@@ -337,7 +337,7 @@ async fn end(State(engine): Shared, Param(id): Param<String>) -> Answer {
         {
             eprintln!("murmello-engine: {id}'s turn didn't stop in time; its driver is stopped anyway");
         }
-        drivers::stop(&engine, &id).await;
+        let _stopped = drivers::stop(&engine, &id).await;
         crate::terminals::close_all(&engine.terminals, &id).await;
         agent.state = AgentState::Ended;
         agent.activity = None;

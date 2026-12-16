@@ -154,18 +154,29 @@ pub fn workplace(agent: &AgentRecord) -> PathBuf {
     agent.worktree.as_ref().map_or_else(|| PathBuf::from(&agent.folder), |worktree| PathBuf::from(&worktree.path))
 }
 
-static STARTING: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Mutex::default);
+static ALONE: LazyLock<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>> = LazyLock::new(Mutex::default);
+
+pub type Alone = tokio::sync::OwnedMutexGuard<()>;
+
+async fn alone(agent: &str) -> Alone {
+    let one = ALONE.lock().unwrap_or_else(PoisonError::into_inner).entry(agent.to_owned()).or_default().clone();
+    one.lock_owned().await
+}
 
 pub async fn ensure(engine: &Engine, agent: &AgentRecord) -> Result<(), String> {
     use std::os::unix::process::CommandExt as _;
     if answers(&agent.id).await {
         return Ok(());
     }
-    let starting = STARTING.lock().unwrap_or_else(PoisonError::into_inner).entry(agent.id.clone()).or_default().clone();
-    let _alone = starting.lock().await;
+    let _alone = alone(&agent.id).await;
     if answers(&agent.id).await {
         return Ok(());
     }
+    let agent = &engine.store.agent(&agent.id).ok_or("agent_not_found")?;
+    if agent.state == AgentState::Ended {
+        return Err("ended".into());
+    }
+    stop_recorded(engine, &agent.id).await;
     let known = runtimes::known(&agent.runtime.kind).ok_or("runtime_missing")?;
     let runtime = runtimes::get(&agent.runtime.kind).await.ok_or("runtime_missing")?;
     let program = runtime.program.clone().filter(|_| runtime.usable()).ok_or("runtime_missing")?;
@@ -276,25 +287,48 @@ fn without_nulls(value: Value) -> Value {
     }
 }
 
-pub async fn stop(engine: &Engine, agent: &str) {
-    let Some(pid) = std::fs::read_to_string(folder(engine, agent).join("driver.pid"))
-        .ok()
-        .and_then(|text| text.trim().parse::<i32>().ok())
-        .filter(|pid| *pid > 1)
-    else {
-        return;
-    };
-    let group = nix::unistd::Pid::from_raw(pid);
-    let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGTERM);
-    for _ in 0..50 {
-        if !answers(agent).await && nix::sys::signal::killpg(group, None).is_err() {
-            break;
+pub async fn stop(engine: &Engine, agent: &str) -> Alone {
+    let held = alone(agent).await;
+    stop_recorded(engine, agent).await;
+    held
+}
+
+async fn stop_recorded(engine: &Engine, agent: &str) {
+    use nix::sys::signal::{Signal, killpg};
+    let recorded = folder(engine, agent).join("driver.pid");
+    if let Some(group) = recorded_host(&recorded, agent).await {
+        let _ = killpg(group, Signal::SIGTERM);
+        for _ in 0..50 {
+            if !answers(agent).await && killpg(group, None).is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        let _ = killpg(group, Signal::SIGKILL);
+        for _ in 0..20 {
+            if killpg(group, None).is_err() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
     }
-    let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
-    let _ = std::fs::remove_file(folder(engine, agent).join("driver.pid"));
-    let _ = std::fs::remove_file(socket(agent));
+    let _ = std::fs::remove_file(recorded);
+    if !answers(agent).await {
+        let _ = std::fs::remove_file(socket(agent));
+    }
+}
+
+async fn recorded_host(recorded: &std::path::Path, agent: &str) -> Option<nix::unistd::Pid> {
+    let pid = std::fs::read_to_string(recorded).ok()?.trim().parse::<i32>().ok().filter(|pid| *pid > 1)?;
+    let group = nix::unistd::Pid::from_raw(pid);
+    nix::sys::signal::killpg(group, None).ok()?;
+    let asked =
+        tokio::process::Command::new("ps").args(["-ww", "-o", "command=", "-p", &pid.to_string()]).output().await;
+    let another = asked.is_ok_and(|said| {
+        let command = String::from_utf8_lossy(&said.stdout);
+        !command.trim().is_empty() && !command.contains(&format!("{agent}/driver.json"))
+    });
+    (!another).then_some(group)
 }
 
 fn step_words(tool: &str) -> &'static str {
