@@ -20,7 +20,7 @@ use tokio::sync::broadcast;
 
 pub const RING: usize = 2 << 20;
 pub const LINGER: Duration = Duration::from_secs(60);
-const MAX_FRAME: usize = 1 << 20;
+const MAX_FRAME: usize = RING;
 const HOLDER_WITHIN: Duration = Duration::from_secs(30);
 
 pub mod kind {
