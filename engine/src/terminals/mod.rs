@@ -238,6 +238,16 @@ pub async fn socket_of(places: &Places, agent: &str, name: &str) -> Option<PathB
     UnixStream::connect(&socket).await.is_ok().then_some(socket)
 }
 
+const CLEARS_ALL: &[u8] = b"\x1b[2J";
+const BACK_TO_FIRST_SCREEN: [&[u8]; 3] = [b"\x1b[?1049l", b"\x1b[?1047l", b"\x1b[?47l"];
+
+fn since_cleared(ring: &[u8]) -> &[u8] {
+    let Some(at) = ring.windows(CLEARS_ALL.len()).rposition(|window| window == CLEARS_ALL) else { return ring };
+    let after = &ring[at + CLEARS_ALL.len()..];
+    let back = BACK_TO_FIRST_SCREEN.iter().any(|mode| after.windows(mode.len()).any(|window| window == *mode));
+    if back { ring } else { after }
+}
+
 pub async fn read_text(places: &Places, agent: &str, name: &str, lines: usize) -> Option<(String, bool)> {
     let dir = places.dir(agent, name);
     let spec = read_spec(&dir)?;
@@ -249,7 +259,7 @@ pub async fn read_text(places: &Places, agent: &str, name: &str, lines: usize) -
     }
     let width = std::num::NonZero::new(spec.cols.max(20)).expect("at least 20 columns");
     let mut screen = vt100::Parser::new(std::num::NonZero::<u16>::MAX, width, 0);
-    screen.process(&ring);
+    screen.process(since_cleared(&ring));
     let text = screen.screen().contents();
     let all: Vec<&str> = text.trim_end().lines().collect();
     let from = all.len().saturating_sub(lines);
