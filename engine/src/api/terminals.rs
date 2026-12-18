@@ -133,26 +133,42 @@ async fn type_in(
     Param((id, name)): Param<(String, String)>,
     Body(request): Body<TypeRequest>,
 ) -> Answer {
-    use terminals::status::State as Says;
     agent_of(&engine, &id)?;
-    if !is_name(&name) || request.text.is_empty() || request.text.len() > MOST_TYPED || request.text.contains('\0') {
+    if !is_name(&name) {
         return Err(INVALID_REQUEST);
     }
-    let folder = engine.terminals.folders.join(&id).join(&name);
+    typed(&engine, &id, &name, &request.text, request.submit, request.when_ready).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+pub(super) async fn typed(
+    engine: &Engine,
+    id: &str,
+    name: &str,
+    text: &str,
+    submit: bool,
+    when_ready: bool,
+) -> Result<bool, Refusal> {
+    use terminals::status::State as Says;
+    if text.is_empty() || text.len() > MOST_TYPED || text.contains('\0') {
+        return Err(INVALID_REQUEST);
+    }
+    let folder = engine.terminals.folders.join(id).join(name);
     let says = || terminals::status::Statuses::read(&folder).status.map(|status| status.state);
-    if request.when_ready {
+    if when_ready {
         let until = tokio::time::Instant::now() + READY_WITHIN;
         while !matches!(says(), Some(Says::Idle | Says::Done)) && tokio::time::Instant::now() < until {
             tokio::time::sleep(READY_LOOK).await;
         }
     }
-    if says() == Some(Says::Blocked) {
+    let said = says();
+    if said == Some(Says::Blocked) {
         return Err(TERMINAL_WAITING);
     }
-    match terminals::type_into(&engine.terminals, &id, &name, &request.text, request.submit).await {
+    match terminals::type_into(&engine.terminals, id, name, text, submit).await {
         None => Err(TERMINAL_NOT_FOUND),
         Some(false) => Err(TERMINAL_UNAVAILABLE),
-        Some(true) => Ok(StatusCode::NO_CONTENT.into_response()),
+        Some(true) => Ok(said == Some(Says::Working)),
     }
 }
 

@@ -155,8 +155,16 @@ impl CreateRequest {
 }
 
 pub(super) async fn make(engine: &Engine, request: CreateRequest) -> Result<AgentRecord, Refusal> {
-    let command = command_of(&request)?;
     let profile = profile_of(engine, &request)?;
+    make_on(engine, request, profile).await
+}
+
+pub(super) async fn make_on(
+    engine: &Engine,
+    request: CreateRequest,
+    profile: Option<String>,
+) -> Result<AgentRecord, Refusal> {
+    let command = command_of(&request)?;
     let folder = folder_of(&request.folder).ok_or(Refusal(StatusCode::NOT_FOUND, "folder_not_found"))?;
     let runtime = runtimes::get(&request.runtime).await.ok_or(Refusal(StatusCode::CONFLICT, "runtime_missing"))?;
     let Some(version) = runtime.installed.clone() else {
@@ -259,7 +267,7 @@ async fn start(State(engine): Shared, Param(id): Param<String>) -> Answer {
     agent_answer(StatusCode::ACCEPTED, &agent)
 }
 
-async fn start_program(engine: &Engine, id: &str) -> Answer {
+pub(super) async fn start_program(engine: &Engine, id: &str) -> Answer {
     let _alone = terminal_agents::lock().await;
     let mut agent = found(engine, id)?;
     if !matches!(agent.state, AgentState::Created | AgentState::Ended | AgentState::Failed) {
@@ -328,26 +336,30 @@ async fn restart_program(engine: &Engine, id: &str) -> Answer {
 }
 
 async fn end(State(engine): Shared, Param(id): Param<String>) -> Answer {
-    let _alone = if found(&engine, &id)?.command.is_some() { Some(terminal_agents::lock().await) } else { None };
-    let mut agent = found(&engine, &id)?;
+    agent_answer(StatusCode::OK, &ended_now(&engine, &id).await?)
+}
+
+pub(super) async fn ended_now(engine: &Arc<Engine>, id: &str) -> Result<AgentRecord, Refusal> {
+    let _alone = if found(engine, id)?.command.is_some() { Some(terminal_agents::lock().await) } else { None };
+    let mut agent = found(engine, id)?;
     if agent.state != AgentState::Ended {
         if matches!(agent.state, AgentState::Running | AgentState::WaitingUser)
-            && drivers::answers(&id).await
-            && !drivers::cancel_turn(&engine, &id).await
+            && drivers::answers(id).await
+            && !drivers::cancel_turn(engine, id).await
         {
             eprintln!("murmello-engine: {id}'s turn didn't stop in time; its driver is stopped anyway");
         }
-        let _stopped = drivers::stop(&engine, &id).await;
-        crate::terminals::close_all(&engine.terminals, &id).await;
+        let _stopped = drivers::stop(engine, id).await;
+        crate::terminals::close_all(&engine.terminals, id).await;
         agent.state = AgentState::Ended;
         agent.activity = None;
         agent.waiting = None;
         agent.waiting_terminals.clear();
         agent.ended_at = Some(crate::now());
-        agent.unlanded = ended::held(&engine, &agent).await;
-        save(&engine, &mut agent);
+        agent.unlanded = ended::held(engine, &agent).await;
+        save(engine, &mut agent);
     }
-    agent_answer(StatusCode::OK, &agent)
+    Ok(agent)
 }
 
 async fn delete(State(engine): Shared, Param(id): Param<String>) -> Answer {

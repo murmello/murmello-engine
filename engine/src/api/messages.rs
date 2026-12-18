@@ -100,7 +100,13 @@ pub(super) async fn deliver(
         return Err(AGENT_ENDED);
     }
     if agent.command.is_some() {
-        return Err(AGENT_UNAVAILABLE);
+        if agent.state == AgentState::Created {
+            return Err(AGENT_UNAVAILABLE);
+        }
+        let waits = matches!(when, When::Idle);
+        let working =
+            super::terminals::typed(engine, &agent.id, crate::terminal_agents::NAME, text, true, waits).await?;
+        return Ok(if working { "handed" } else { "turn" }.to_owned());
     }
     if let Err(why) = drivers::ensure(engine, agent).await {
         eprintln!("murmello-engine: a message for {} wasn't delivered: {why}", agent.id);

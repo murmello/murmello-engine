@@ -100,8 +100,23 @@ export function usable(runtime: Runtime): boolean {
   });
 }
 
+const PLAIN_WORDS = /^[\w@%+=:,./ -]+$/;
+const SETS_A_VARIABLE = /^\w+=/;
+
+export function commandWords(line: string): string[] {
+  const typed = line.trim();
+  return PLAIN_WORDS.test(typed) && !SETS_A_VARIABLE.test(typed) ? typed.split(/ +/) : ['sh', '-c', typed];
+}
+
+export function commandLine(command: readonly string[]): string {
+  const [program, flag, line] = command;
+  if (command.length === 3 && program === 'sh' && flag === '-c' && line !== undefined) return line;
+  return command.map((word) => (/\s/.test(word) ? `"${word}"` : word)).join(' ');
+}
+
 export type AgentToMake = {
   folder: string;
+  command?: string[] | undefined;
   runtime?: string | undefined;
   name?: string | undefined;
   worktree?: boolean | undefined;
@@ -116,6 +131,7 @@ export async function makeAgent(
   wanted: AgentToMake,
 ): Promise<{ agent: Agent; message?: SentMessage }> {
   const folder = wanted.folder.startsWith('~/') ? wanted.folder : resolve(wanted.folder);
+  if (wanted.command) return makeProgram(client, { ...wanted, folder, command: wanted.command });
   let runtime = wanted.runtime;
   if (!runtime) {
     const first = (await client.runtimes()).find((each) => each.surface === 'conversation' && usable(each));
@@ -133,8 +149,16 @@ export async function makeAgent(
     ...(wanted.model ? { model: { model: wanted.model } } : {}),
   });
   if (wanted.message === undefined) return { agent };
+  return { agent, message: await firstMessage(client, agent, { text: wanted.message, id: randomUUID() }) };
+}
+
+async function firstMessage(
+  client: EngineClient,
+  agent: Agent,
+  message: Parameters<EngineClient['sendMessage']>[1],
+): Promise<SentMessage> {
   try {
-    return { agent, message: await client.sendMessage(agent.id, { text: wanted.message, id: randomUUID() }) };
+    return await client.sendMessage(agent.id, message);
   } catch (error) {
     const refused = failure(error);
     throw new Failure(
@@ -147,4 +171,23 @@ export async function makeAgent(
       },
     );
   }
+}
+
+async function makeProgram(
+  client: EngineClient,
+  wanted: AgentToMake & { command: string[] },
+): Promise<{ agent: Agent; message?: SentMessage }> {
+  const terminal = (await client.runtimes()).find((each) => each.surface === 'terminal');
+  if (!terminal) throw new Failure(1, 'runtime_missing', 'This engine runs no agent in a terminal');
+  const made = await client.createAgent({
+    runtime: terminal.type,
+    folder: wanted.folder,
+    command: wanted.command,
+    ...(wanted.name ? { name: wanted.name } : {}),
+    ...(wanted.worktree ? { worktree: {} } : {}),
+  });
+  const agent = await client.startAgent(made.id);
+  if (wanted.message === undefined) return { agent };
+  const message = await firstMessage(client, agent, { text: wanted.message, id: randomUUID(), when: 'idle' });
+  return { agent, message };
 }

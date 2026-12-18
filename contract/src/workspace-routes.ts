@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   agentAnswer,
+  agentCommand,
   agentPath,
   agentRouteSchemas,
   delivery,
@@ -107,6 +108,20 @@ export const workspaceStopped = named(
   'What became of stopping an agent’s turn.',
 );
 
+export const openWorkspaceAgentRequest = named(
+  z
+    .object({
+      command: agentCommand
+        .optional()
+        .describe(
+          'What it runs, in a terminal of its own: the program, then its arguments. Left out, it is a conversation on the Workspace agent’s profile',
+        ),
+    })
+    .strict(),
+  'OpenWorkspaceAgentRequest',
+  'How the Workspace agent runs. The body may be left out whole.',
+);
+
 const agentNotFound = refuse(404, 'agent_not_found', 'No agent on this machine has that id');
 const otherNotFound = refuse(404, 'agent_not_found', 'No agent has either id, or the other is a Workspace agent');
 
@@ -120,10 +135,15 @@ export const workspaceRoutes: readonly Route[] = [
     group: workspace,
     summary: 'The Workspace agent: the one there is, or a new one',
     description:
-      'Answers the newest agent on the Workspace agent’s profile that hasn’t ended (200), or makes one (201), in a folder of its own in the engine’s data. It runs once its conversation is opened or a message is sent to it. Needs `start`.',
+      'Answers the newest agent on the Workspace agent’s profile that hasn’t ended (200), or makes one (201), in a folder of its own in the engine’s data. Without a `command` it is a conversation, which runs once it is opened or a message is sent to it. With a `command` it is a terminal agent running that command, started at once: the engine keeps in its folder the instructions it follows and a file naming the engine’s own tool server, as programs read them from the folder they start in, and one running another command is ended first. Needs `start`.',
+    body: openWorkspaceAgentRequest,
     answers: { 200: agentAnswer, 201: agentAnswer },
     refusals: [
-      refuse(409, 'profile_failed', 'Its profile’s folder, or its own, couldn’t be made'),
+      refuse(
+        409,
+        'profile_failed',
+        'Its profile’s folder, or its own, or what the engine keeps in it, couldn’t be made',
+      ),
       refuse(409, 'runtime_missing', "Claude Code isn't installed on this machine, or no driver drives it"),
       refuse(409, 'runtime_too_old', 'Claude Code is older than the release its driver speaks'),
     ],

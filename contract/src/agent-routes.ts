@@ -76,7 +76,7 @@ export const worktreeRequest = named(
   'The worktree an agent works in: where it starts (by default the current branch), its branch (by default `murmello/<the agent’s name>`), what happens when it finishes a turn, and how its work lands.',
 );
 
-const agentCommand = z
+export const agentCommand = z
   .array(z.string().refine((word) => !word.includes('\0')))
   .min(1)
   .max(64)
@@ -1293,14 +1293,25 @@ export const agentRoutes: readonly Route[] = [
     group: live,
     summary: 'Sends an agent a message without a connection; it is never refused for a turn running',
     description:
-      'The message goes in now when the agent is idle (a turn starts, waking the agent), is handed to the running turn, or waits until the conversation is idle (`delivery`). A message that waits is kept by the conversation, across restarts, so whoever sent it needn’t stay. Needs `send`, and from another computer `start` too for an agent never started, since the message brings it up (refused `forbidden` without it).',
+      'The message goes in now when the agent is idle (a turn starts, waking the agent), is handed to the running turn, or waits until the conversation is idle (`delivery`). A message that waits is kept by the conversation, across restarts, so whoever sent it needn’t stay. Needs `send`, and from another computer `start` too for an agent never started, since the message brings it up (refused `forbidden` without it). To a terminal agent the text is typed into its program and Return pressed, as `typeInTerminal` does: `turn` when its program wasn’t working, `handed` when it was, and nothing is held. With `when: idle` the engine waits a few seconds for its program to say it is ready, then types.',
     params: agentPath,
     body: sendMessageRequest,
     answers: { 202: messageSent },
     refusals: [
       agentNotFound,
       refuse(409, 'agent_ended', 'It has ended'),
-      refuse(409, 'agent_unavailable', 'Its conversation couldn’t be started, or didn’t answer'),
+      refuse(
+        409,
+        'agent_unavailable',
+        'Its conversation couldn’t be started, or didn’t answer; or it is a terminal agent never started',
+      ),
+      refuse(404, 'terminal_not_found', 'A terminal agent’s terminal isn’t open'),
+      refuse(
+        409,
+        'terminal_waiting',
+        'A terminal agent’s program says it is blocked on an answer: text typed now would be read as that answer',
+      ),
+      refuse(409, 'terminal_unavailable', 'A terminal agent’s program has ended'),
     ],
   }),
   route({

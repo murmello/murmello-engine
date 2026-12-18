@@ -51,8 +51,9 @@ prints one JSON document. Exit codes: 0 done, 1 refused or not done (a wait that
 ## As an MCP server
 
 `murmello mcp` offers `list_agents`, `read_agent`, `send_message`, `wait_for_agent`, `create_agent` and `list_inbox`.
-No tool answers an approval or a question: those stay with the person. Add it to a client as a stdio server, for
-instance in a `.mcp.json`:
+No tool answers an approval or a question: those stay with the person. For an agent that runs in a terminal,
+`read_agent` gives what its terminal shows, `send_message` types the text and presses Return, and `create_agent` takes
+the `command` it runs. Add it to a client as a stdio server, for instance in a `.mcp.json`:
 
 ```json
 {

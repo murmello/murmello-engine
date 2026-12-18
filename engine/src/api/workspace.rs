@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use axum::extract::{Path as Param, State};
@@ -9,6 +9,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::Mutex;
 
 use super::agents::{self, CreateRequest};
 use super::messages::{self, When};
@@ -20,6 +21,13 @@ use crate::tokens::Caller;
 
 const FORBIDDEN: Refusal = Refusal(StatusCode::FORBIDDEN, "forbidden");
 const PROFILE_FAILED: Refusal = Refusal(StatusCode::CONFLICT, "profile_failed");
+
+const PROGRAM_INSTRUCTIONS: &str = include_str!("../workspace-terminal.md");
+const INSTRUCTIONS_IN: [&str; 2] = ["AGENTS.md", "CLAUDE.md"];
+const TOOL_SERVERS_IN: &str = ".mcp.json";
+const TOOL_SERVER: &str = "murmello";
+
+static OPENING: Mutex<()> = Mutex::const_new(());
 
 const ENTRIES: usize = 30;
 const MOST_ENTRIES: usize = 200;
@@ -47,17 +55,88 @@ fn current(engine: &Engine) -> Option<AgentRecord> {
         .max_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)))
 }
 
-async fn open(State(engine): Shared) -> Answer {
-    if let Some(agent) = current(&engine) {
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenRequest {
+    command: Option<Vec<String>>,
+}
+
+async fn open(State(engine): Shared, body: axum::body::Bytes) -> Answer {
+    let asked: OpenRequest = if body.is_empty() {
+        OpenRequest::default()
+    } else {
+        serde_json::from_slice(&body).map_err(|_| INVALID_REQUEST)?
+    };
+    let _alone = OPENING.lock().await;
+    match asked.command {
+        Some(command) => open_program(&engine, command).await,
+        None => open_conversation(&engine).await,
+    }
+}
+
+async fn own_folder(engine: &Engine) -> Result<PathBuf, Refusal> {
+    let folder = std::path::absolute(engine.data.join("workspace")).map_err(|_| PROFILE_FAILED)?;
+    tokio::fs::create_dir_all(&folder).await.map_err(|_| PROFILE_FAILED)?;
+    Ok(folder)
+}
+
+async fn open_conversation(engine: &Arc<Engine>) -> Answer {
+    if let Some(agent) = current(engine) {
         return ok(StatusCode::OK, json!({ "agent": agent }));
     }
     profiles::keep_workspace(&engine.store, &engine.data).ok_or(PROFILE_FAILED)?;
-    let folder = std::path::absolute(engine.data.join("workspace")).map_err(|_| PROFILE_FAILED)?;
-    tokio::fs::create_dir_all(&folder).await.map_err(|_| PROFILE_FAILED)?;
+    let folder = own_folder(engine).await?;
     let asked = json!({ "runtime": RUNTIME, "folder": folder, "name": WORKSPACE_NAME, "profile": WORKSPACE });
     let asked: CreateRequest = serde_json::from_value(asked).map_err(|_| INVALID_REQUEST)?;
-    let agent = agents::make(&engine, asked).await?;
+    let agent = agents::make(engine, asked).await?;
     ok(StatusCode::CREATED, json!({ "agent": agent }))
+}
+
+async fn open_program(engine: &Arc<Engine>, command: Vec<String>) -> Answer {
+    let folder = own_folder(engine).await?;
+    furnish(engine, &folder).await?;
+    if let Some(other) = current(engine).filter(|agent| agent.command.as_ref() != Some(&command)) {
+        agents::ended_now(engine, &other.id).await?;
+    }
+    let kept = engine
+        .store
+        .agents()
+        .into_iter()
+        .filter(|agent| on_workspace(agent) && agent.command.as_ref() == Some(&command))
+        .max_by(|a, b| (&a.created_at, &a.id).cmp(&(&b.created_at, &b.id)));
+    let (status, agent) = if let Some(agent) = kept {
+        (StatusCode::OK, agent)
+    } else {
+        let asked = json!({
+            "runtime": crate::runtimes::TERMINAL,
+            "folder": folder,
+            "name": WORKSPACE_NAME,
+            "command": command,
+        });
+        let asked: CreateRequest = serde_json::from_value(asked).map_err(|_| INVALID_REQUEST)?;
+        (StatusCode::CREATED, agents::make_on(engine, asked, Some(WORKSPACE.to_owned())).await?)
+    };
+    if matches!(agent.state, AgentState::Created | AgentState::Ended | AgentState::Failed) {
+        agents::start_program(engine, &agent.id).await?;
+    }
+    let agent = engine.store.agent(&agent.id).unwrap_or(agent);
+    ok(status, json!({ "agent": agent }))
+}
+
+async fn furnish(engine: &Engine, folder: &Path) -> Result<(), Refusal> {
+    let program = crate::places::program().map_err(|_| PROFILE_FAILED)?;
+    let data = std::path::absolute(&engine.data).map_err(|_| PROFILE_FAILED)?;
+    let servers = json!({
+        "mcpServers": {
+            TOOL_SERVER: { "command": program, "args": ["mcp"], "env": { "MURMELLO_ENGINE_DATA": data } },
+        },
+    });
+    let servers = serde_json::to_vec_pretty(&servers).map_err(|_| PROFILE_FAILED)?;
+    tokio::fs::write(folder.join(TOOL_SERVERS_IN), servers).await.map_err(|_| PROFILE_FAILED)?;
+    for name in INSTRUCTIONS_IN {
+        tokio::fs::write(folder.join(name), PROGRAM_INSTRUCTIONS).await.map_err(|_| PROFILE_FAILED)?;
+    }
+    Ok(())
 }
 
 fn workspace_agent(engine: &Engine, id: &str) -> Result<AgentRecord, Refusal> {

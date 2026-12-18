@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { type CallToolResult, McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { agentTerminalName, workspaceProfile } from '@murmello/contract';
 import type { EngineClient } from '@murmello/contract/client';
 import { z } from 'zod';
 import packageJson from '../package.json' with { type: 'json' };
-import { connect, Failure, failure, findAgent, makeAgent } from './engine.ts';
+import { commandLine, commandWords, connect, Failure, failure, findAgent, makeAgent } from './engine.ts';
 import { conversationText, doing, waitsFor } from './text.ts';
 import { untils, waitFor } from './wait.ts';
 
@@ -42,12 +43,12 @@ export function server(): McpServer {
     {
       title: 'List agents',
       description:
-        'Lists the coding agents on this computer, ended ones included, newest first. Use it to find an agent to read, message or wait for, or to see which are busy. Returns JSON: for each agent its id, name, runtime, state (created, starting, running, waiting-user, idle, failed or ended), what it is doing or waiting for, and its folder.',
+        'Lists the coding agents on this computer, ended ones included, newest first; the Workspace agent is left out. Use it to find an agent to read, message or wait for, or to see which are busy. Returns JSON: for each agent its id, name, runtime, state (created, starting, running, waiting-user, idle, failed or ended), what it is doing or waiting for, its folder, and for one that runs in a terminal the command it `runs`.',
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
       try {
-        const agents = await (await engine()).agents();
+        const agents = (await (await engine()).agents()).filter((agent) => agent.profile !== workspaceProfile);
         return json(
           agents.map((agent) => ({
             id: agent.id,
@@ -56,6 +57,7 @@ export function server(): McpServer {
             state: agent.state,
             doing: doing(agent) || null,
             folder: agent.worktree?.path ?? agent.folder,
+            ...(agent.command ? { runs: commandLine(agent.command) } : {}),
           })),
         );
       } catch (error) {
@@ -67,9 +69,9 @@ export function server(): McpServer {
   server.registerTool(
     'read_agent',
     {
-      title: 'Read an agent’s conversation',
+      title: 'Read an agent',
       description:
-        'Reads the latest entries of an agent’s conversation as text, one line each: what the person or another agent said (`you`), the agent’s replies (`agent`), each tool call with its status (✓ done, ✗ failed, … running), approvals and questions and whether they were answered, and notices. Use it to see what an agent did or answered, for instance after `wait_for_agent`. Reading never starts or wakes the agent.',
+        'Reads what an agent last did, as text. For an agent that runs in a terminal (it has `runs` in `list_agents`): what its terminal shows, its last lines with colours taken out. For any other: the latest entries of its conversation, one line each: what the person or another agent said (`you`), the agent’s replies (`agent`), each tool call with its status (✓ done, ✗ failed, … running), approvals and questions and whether they were answered, and notices. Use it to see what an agent did or answered, for instance after `wait_for_agent`. Reading never starts or wakes the agent.',
       inputSchema: z.object({
         agent: agentInput,
         count: z
@@ -78,7 +80,9 @@ export function server(): McpServer {
           .min(1)
           .max(500)
           .optional()
-          .describe('How many of the latest log events to read (a tool’s updates count too); 40 by default'),
+          .describe(
+            'How many of its terminal’s last lines to read, 120 by default; or how many of the latest log events of its conversation (a tool’s updates count too), 40 by default',
+          ),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -86,6 +90,11 @@ export function server(): McpServer {
       try {
         const client = await engine();
         const found = await findAgent(client, agent);
+        if (found.command) {
+          const shown = await client.terminalText(found.id, agentTerminalName, count ?? 120);
+          const head = `${found.name} (${found.id}), ${found.state}${shown.truncated ? '; earlier lines left out' : ''}`;
+          return said(`${head}\n\n${shown.text.trimEnd() || '(its terminal shows nothing yet)'}`);
+        }
         const page = await client.conversationEvents(found.id, { limit: count ?? 40 });
         const head = `${found.name} (${found.id}), ${found.state}${page.more ? '; earlier entries left out' : ''}`;
         return said(`${head}\n\n${conversationText(page.events, { styled: false }) || '(nothing said yet)'}`);
@@ -100,7 +109,7 @@ export function server(): McpServer {
     {
       title: 'Send an agent a message',
       description:
-        'Sends a message to an agent, as the person would type it in its chat. An idle agent starts a turn on it; with `when: "now"` (the default) an agent mid-turn is handed it in that turn; with `when: "idle"` it waits until the agent is idle. A message the agent can’t take at once is held and delivered later, never lost. Returns how it was delivered: `turn`, `handed`, `held` or `duplicate`. Follow with `wait_for_agent`, then `read_agent`, to get its answer.',
+        'Sends a message to an agent, as the person would type it. An idle agent starts a turn on it; with `when: "now"` (the default) an agent mid-turn is handed it in that turn; with `when: "idle"` it waits until the agent is idle. A message the agent can’t take at once is held and delivered later, never lost. Returns how it was delivered: `turn`, `handed`, `held` or `duplicate`. To an agent that runs in a terminal the text is typed into its program and Return pressed, and nothing is held: it is refused with `terminal_waiting` while its program waits for the person’s answer, which only the person gives. Follow with `wait_for_agent`, then `read_agent`, to get its answer.',
       inputSchema: z.object({
         agent: agentInput,
         text: z.string().min(1).describe('The message'),
@@ -168,9 +177,17 @@ export function server(): McpServer {
     {
       title: 'Create an agent',
       description:
-        'Creates a coding agent working in a folder on this computer. With `message`, sends it as its first message, which starts it working; without, it waits for one (`send_message`). Returns JSON: the new agent’s id, name and state, and how its message was delivered. Use `wait_for_agent` and `read_agent` to follow it.',
+        'Creates a coding agent working in a folder on this computer. With `message`, sends it as its first message, which starts it working; without, it waits for one (`send_message`). With `command`, or where the Workspace agent itself runs in a terminal, it runs in a terminal of its own. Returns JSON: the new agent’s id, name and state, and how its message was delivered. Use `wait_for_agent` and `read_agent` to follow it.',
       inputSchema: z.object({
         folder: z.string().min(1).describe('The folder it works in: a full path, or one from ~/'),
+        command: z
+          .string()
+          .min(1)
+          .max(4000)
+          .optional()
+          .describe(
+            'What it runs in a terminal of its own, as typed in a shell: a coding agent’s own command. Left out with no `runtime`, it runs what the Workspace agent runs, where that runs in a terminal',
+          ),
         runtime: z
           .string()
           .optional()
@@ -192,11 +209,19 @@ export function server(): McpServer {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ folder, runtime, name, worktree, sandbox, message }) => {
+    async ({ folder, command, runtime, name, worktree, sandbox, message }) => {
       try {
         if (!folder.startsWith('/') && !folder.startsWith('~/'))
           throw new Failure(2, 'invalid_request', 'The folder is a full path, or one from ~/');
-        const made = await makeAgent(await engine(), { folder, runtime, name, worktree, sandbox, message });
+        const client = await engine();
+        const runs = command
+          ? commandWords(command)
+          : runtime
+            ? undefined
+            : (await client.agents()).find(
+                (agent) => agent.profile === workspaceProfile && agent.state !== 'ended' && agent.command,
+              )?.command;
+        const made = await makeAgent(client, { folder, command: runs, runtime, name, worktree, sandbox, message });
         const { agent } = made;
         return json({
           id: agent.id,
