@@ -3,7 +3,7 @@
   "info": {
     "title": "Murmello engine API",
     "description": "Every route an app uses on a machine’s Murmello engine: its agents and their conversation, terminals, ports, files, git and worktree; the coding agents installed; and its events. A refusal is `{ error: code }` with its status; each response lists its codes in x-codes. A WebSocket route says what its connection carries in x-websocket.",
-    "version": "2.0"
+    "version": "2.1"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "components": {
@@ -4766,6 +4766,29 @@
         },
         "required": [
           "servers"
+        ],
+        "additionalProperties": false
+      },
+      "TypeInTerminalRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 262144,
+            "description": "What to type. Text of several lines is given as one paste where the program takes pastes, and as a line after a line where it does not"
+          },
+          "submit": {
+            "description": "Presses Return after it, once the program has taken the text in",
+            "type": "boolean"
+          },
+          "whenReady": {
+            "description": "Waits for the program to say it is idle or done before typing, and types anyway after six seconds: for the first words to a program that has only just started",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "text"
         ],
         "additionalProperties": false
       },
@@ -12190,6 +12213,144 @@
             "x-codes": [
               "agent_not_found",
               "terminal_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/terminals/{name}/input": {
+      "post": {
+        "operationId": "typeInTerminal",
+        "tags": [
+          "Live"
+        ],
+        "summary": "Types text into a terminal, with no connection held to it",
+        "description": "For what is sent to a terminal agent from somewhere other than its screen: another screen of an app, another machine, a phone. Typing over the terminal’s own connection (`openTerminal`) is unchanged. Needs `terminal`, as opening it does. A terminal that isn’t open is not opened.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(agent|shell(-([2-9]|[1-9][0-9]{1,2}))?)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TypeInTerminalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Types text into a terminal, with no connection held to it"
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found: No agent on this machine has that id\nterminal_not_found: The agent has no terminal of that name",
+            "x-codes": [
+              "agent_not_found",
+              "terminal_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "terminal_waiting: Its program says it is blocked on an answer: text typed now would be read as that answer\nterminal_unavailable: The text couldn’t be typed: its program has ended, or its terminal was opened by an engine from before this",
+            "x-codes": [
+              "terminal_waiting",
+              "terminal_unavailable"
             ],
             "content": {
               "application/json": {

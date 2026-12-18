@@ -402,6 +402,28 @@ export const terminalCommands = named(
   'The last commands run in a terminal, as its shell marked them. The terminal keeps its last 50.',
 );
 const terminalNotFound = refuse(404, 'terminal_not_found', 'The agent has no terminal of that name');
+export const typeInTerminalRequest = named(
+  z
+    .object({
+      text: z
+        .string()
+        .min(1)
+        .max(262_144)
+        .describe(
+          'What to type. Text of several lines is given as one paste where the program takes pastes, and as a line after a line where it does not',
+        ),
+      submit: z.boolean().optional().describe('Presses Return after it, once the program has taken the text in'),
+      whenReady: z
+        .boolean()
+        .optional()
+        .describe(
+          'Waits for the program to say it is idle or done before typing, and types anyway after six seconds: for the first words to a program that has only just started',
+        ),
+    })
+    .strict(),
+  'TypeInTerminalRequest',
+  'Text for a terminal, as if the person typed it there.',
+);
 
 const terminalAppMessage = named(
   z.object({
@@ -1341,6 +1363,32 @@ export const agentRoutes: readonly Route[] = [
     query: terminalCommandsQuery,
     answers: { 200: terminalCommands },
     refusals: [agentNotFound, terminalNotFound],
+  }),
+  route({
+    operation: 'typeInTerminal',
+    method: 'POST',
+    path: '/v1/agents/{id}/terminals/{name}/input',
+    group: live,
+    summary: 'Types text into a terminal, with no connection held to it',
+    description:
+      'For what is sent to a terminal agent from somewhere other than its screen: another screen of an app, another machine, a phone. Typing over the terminal’s own connection (`openTerminal`) is unchanged. Needs `terminal`, as opening it does. A terminal that isn’t open is not opened.',
+    params: terminalPath,
+    body: typeInTerminalRequest,
+    answers: { 204: null },
+    refusals: [
+      agentNotFound,
+      terminalNotFound,
+      refuse(
+        409,
+        'terminal_waiting',
+        'Its program says it is blocked on an answer: text typed now would be read as that answer',
+      ),
+      refuse(
+        409,
+        'terminal_unavailable',
+        'The text couldn’t be typed: its program has ended, or its terminal was opened by an engine from before this',
+      ),
+    ],
   }),
   route({
     operation: 'closeTerminal',

@@ -151,6 +151,7 @@ const NEEDS: &[(&str, &str, &[Scope])] = &[
     ("DELETE", "/v1/agents/{}/terminals/{}", &[Scope::Terminal]),
     ("GET", "/v1/agents/{}/terminals/{}/output", &[Scope::Terminal, Scope::Peer]),
     ("GET", "/v1/agents/{}/terminals/{}/commands", &[Scope::Terminal, Scope::Peer]),
+    ("POST", "/v1/agents/{}/terminals/{}/input", &[Scope::Terminal]),
     ("GET", "/v1/agents/{}/ports/{}/stream", &[Scope::Terminal]),
     ("*", "/v1/hooks/**", &[Scope::Admin]),
     ("*", "/v1/tool-servers", &[Scope::Admin]),

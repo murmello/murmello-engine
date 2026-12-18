@@ -10,6 +10,7 @@ use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,6 +23,12 @@ pub const RING: usize = 2 << 20;
 pub const LINGER: Duration = Duration::from_secs(60);
 const MAX_FRAME: usize = 1 << 20;
 const HOLDER_WITHIN: Duration = Duration::from_secs(30);
+const SUBMIT_AFTER: Duration = Duration::from_millis(400);
+const TYPED_WITHIN: Duration = Duration::from_secs(5);
+const PASTE_MODE: &[u8] = b"2004";
+const PASTE_START: &[u8] = b"\x1b[200~";
+const PASTE_END: &[u8] = b"\x1b[201~";
+const LONGEST_MODE: usize = 64;
 
 pub mod kind {
     pub const INPUT: u8 = 0;
@@ -31,6 +38,7 @@ pub mod kind {
     pub const CLOSE: u8 = 4;
     pub const SNAPSHOT: u8 = 6;
     pub const COMMANDS: u8 = 7;
+    pub const TYPE: u8 = 8;
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,6 +246,18 @@ pub async fn socket_of(places: &Places, agent: &str, name: &str) -> Option<PathB
     UnixStream::connect(&socket).await.is_ok().then_some(socket)
 }
 
+pub async fn type_into(places: &Places, agent: &str, name: &str, text: &str, submit: bool) -> Option<bool> {
+    let dir = places.dir(agent, name);
+    let socket = places.socket(&read_spec(&dir)?.id);
+    let mut stream = UnixStream::connect(&socket).await.ok()?;
+    let payload = [&[u8::from(submit)], text.as_bytes()].concat();
+    if stream.write_all(&frame(kind::TYPE, &payload)).await.is_err() {
+        return Some(false);
+    }
+    let answered = tokio::time::timeout(TYPED_WITHIN, read_frame(&mut stream)).await;
+    Some(matches!(answered, Ok(Ok(Some((kind::TYPE, said)))) if said == [1]))
+}
+
 pub async fn read_text(places: &Places, agent: &str, name: &str, lines: usize) -> Option<(String, bool)> {
     let dir = places.dir(agent, name);
     let spec = read_spec(&dir)?;
@@ -306,6 +326,8 @@ struct Shared {
     said: Mutex<status::Statuses>,
     scanner: Mutex<status::Scanner>,
     commands: Mutex<commands::Commands>,
+    pastes: AtomicBool,
+    typing: tokio::sync::Mutex<()>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -453,11 +475,73 @@ fn watch_shell(shared: Arc<Shared>, mut child: std::process::Child, ended: tokio
     });
 }
 
+fn pastes_after(held: &mut Vec<u8>, shown: &[u8]) -> Option<bool> {
+    held.extend_from_slice(shown);
+    let mut found = None;
+    let mut unfinished = None;
+    let mut at = 0;
+    while let Some(start) = held[at..].windows(3).position(|three| three == b"\x1b[?").map(|place| at + place) {
+        let modes = &held[start + 3..];
+        let Some(end) = modes.iter().position(|byte| !(byte.is_ascii_digit() || *byte == b';')) else {
+            unfinished = Some(start);
+            break;
+        };
+        if matches!(modes[end], b'h' | b'l') && modes[..end].split(|byte| *byte == b';').any(|mode| mode == PASTE_MODE)
+        {
+            found = Some(modes[end] == b'h');
+        }
+        at = start + 3 + end;
+    }
+    let keep = unfinished.filter(|start| held.len() - start <= LONGEST_MODE).unwrap_or(held.len().saturating_sub(2));
+    held.drain(..keep);
+    found
+}
+
+fn without_paste_marks(text: &[u8]) -> Vec<u8> {
+    let mut clean = Vec::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        if let Some(mark) = [PASTE_START, PASTE_END].into_iter().find(|mark| rest.starts_with(mark)) {
+            rest = &rest[mark.len()..];
+        } else {
+            clean.push(rest[0]);
+            rest = &rest[1..];
+        }
+    }
+    clean
+}
+
+async fn typed(shared: &Shared, payload: &[u8]) -> bool {
+    use std::io::Write as _;
+    let Some((submit, text)) = payload.split_first() else { return false };
+    let Ok(fd) = shared.master.try_clone() else { return false };
+    let mut input = std::fs::File::from(fd);
+    let _alone = shared.typing.lock().await;
+    if locked(&shared.exit).is_some() {
+        return false;
+    }
+    let text = without_paste_marks(text);
+    let words = if text.contains(&b'\n') && shared.pastes.load(Ordering::Relaxed) {
+        [PASTE_START, &text, PASTE_END].concat()
+    } else {
+        text.iter().map(|byte| if *byte == b'\n' { b'\r' } else { *byte }).collect()
+    };
+    if input.write_all(&words).is_err() {
+        return false;
+    }
+    if *submit == 0 {
+        return true;
+    }
+    tokio::time::sleep(SUBMIT_AFTER).await;
+    input.write_all(b"\r").is_ok()
+}
+
 fn read_output(shared: Arc<Shared>) -> std::io::Result<()> {
     let fd = shared.master.try_clone()?;
     std::thread::spawn(move || {
         let mut reader = std::fs::File::from(fd);
         let mut buffer = vec![0u8; 64 << 10];
+        let mut modes = Vec::new();
         loop {
             use std::io::{Read as _, Write as _};
             let read = match reader.read(&mut buffer) {
@@ -490,6 +574,9 @@ fn read_output(shared: Arc<Shared>) -> std::io::Result<()> {
                 }
             }
             locked(&shared.commands).output(&shown[given..]);
+            if let Some(pastes) = pastes_after(&mut modes, &shown) {
+                shared.pastes.store(pastes, Ordering::Relaxed);
+            }
             if !shown.is_empty() {
                 show(&shared, shown);
             }
@@ -519,6 +606,8 @@ async fn hold(dir: &Path, socket_path: &Path, spec: &Spec) -> std::io::Result<()
         said: Mutex::default(),
         scanner: Mutex::default(),
         commands: Mutex::default(),
+        pastes: AtomicBool::new(false),
+        typing: tokio::sync::Mutex::new(()),
     });
     status::Statuses::default().write(dir);
     watch_shell(shared.clone(), child, ended_tx);
@@ -560,6 +649,20 @@ async fn hold(dir: &Path, socket_path: &Path, spec: &Spec) -> std::io::Result<()
     }
 }
 
+fn commands_kept(shared: &Shared, payload: Vec<u8>) -> Option<Vec<u8>> {
+    let [count_high, count_low, lines @ ..] = <[u8; 6]>::try_from(payload).ok()?;
+    let (count, lines) = (u16::from_be_bytes([count_high, count_low]), u32::from_be_bytes(lines));
+    let (marked, last) = {
+        let kept = locked(&shared.commands);
+        (kept.marked(), kept.last(usize::from(count), usize::try_from(lines).unwrap_or(usize::MAX)))
+    };
+    let mut answer = frame(kind::COMMANDS, &[u8::from(marked)]);
+    for command in last {
+        answer.extend(frame(kind::COMMANDS, &serde_json::to_vec(&command).expect("a command is JSON")));
+    }
+    Some(answer)
+}
+
 async fn serve_client(shared: Arc<Shared>, stream: UnixStream) {
     let (mut reader, mut writer) = stream.into_split();
     let Ok(Some((first, payload))) = read_frame(&mut reader).await else { return };
@@ -568,17 +671,14 @@ async fn serve_client(shared: Arc<Shared>, stream: UnixStream) {
         return;
     }
     if first == kind::COMMANDS {
-        let Ok([count_high, count_low, lines @ ..]) = <[u8; 6]>::try_from(payload) else { return };
-        let (count, lines) = (u16::from_be_bytes([count_high, count_low]), u32::from_be_bytes(lines));
-        let (marked, last) = {
-            let kept = locked(&shared.commands);
-            (kept.marked(), kept.last(usize::from(count), usize::try_from(lines).unwrap_or(usize::MAX)))
-        };
-        let mut answer = frame(kind::COMMANDS, &[u8::from(marked)]);
-        for command in last {
-            answer.extend(frame(kind::COMMANDS, &serde_json::to_vec(&command).expect("a command is JSON")));
+        if let Some(answer) = commands_kept(&shared, payload) {
+            let _ = writer.write_all(&answer).await;
         }
-        let _ = writer.write_all(&answer).await;
+        return;
+    }
+    if first == kind::TYPE {
+        let done = typed(&shared, &payload).await;
+        let _ = writer.write_all(&frame(kind::TYPE, &[u8::from(done)])).await;
         return;
     }
     let ring = || replay::replayable(&locked(&shared.ring).iter().copied().collect::<Vec<u8>>());

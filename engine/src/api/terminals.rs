@@ -6,14 +6,14 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path as Param, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Router};
 use serde::Deserialize;
 use serde_json::json;
 use tokio::io::AsyncWriteExt;
 use tokio::net::UnixStream;
 
-use super::{Answer, Engine, INVALID_REQUEST, Refusal, Shared, ok};
+use super::{Answer, Body, Engine, INVALID_REQUEST, Refusal, Shared, ok};
 use crate::model::AgentRecord;
 use crate::tokens::{Caller, Scope};
 use crate::{ids, terminal_agents, terminals};
@@ -21,6 +21,11 @@ use crate::{ids, terminal_agents, terminals};
 const AGENT_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "agent_not_found");
 const TERMINAL_NOT_FOUND: Refusal = Refusal(StatusCode::NOT_FOUND, "terminal_not_found");
 const TERMINAL_IS_AGENT: Refusal = Refusal(StatusCode::CONFLICT, "terminal_is_agent");
+const TERMINAL_WAITING: Refusal = Refusal(StatusCode::CONFLICT, "terminal_waiting");
+const TERMINAL_UNAVAILABLE: Refusal = Refusal(StatusCode::CONFLICT, "terminal_unavailable");
+const MOST_TYPED: usize = 256 << 10;
+const READY_WITHIN: Duration = Duration::from_secs(6);
+const READY_LOOK: Duration = Duration::from_millis(250);
 const NO_SUCH_AGENT: u16 = 4404;
 
 pub fn routes() -> Router<Arc<Engine>> {
@@ -29,6 +34,7 @@ pub fn routes() -> Router<Arc<Engine>> {
         .route("/v1/agents/{id}/terminals/{name}", get(open).delete(close))
         .route("/v1/agents/{id}/terminals/{name}/output", get(read))
         .route("/v1/agents/{id}/terminals/{name}/commands", get(commands))
+        .route("/v1/agents/{id}/terminals/{name}/input", post(type_in))
 }
 
 fn is_name(name: &str) -> bool {
@@ -110,6 +116,44 @@ async fn commands(
     let (marked, commands) =
         terminals::read_commands(&engine.terminals, &id, &name, last, lines).await.ok_or(TERMINAL_NOT_FOUND)?;
     ok(StatusCode::OK, json!({ "name": name, "marked": marked, "commands": commands }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct TypeRequest {
+    text: String,
+    #[serde(default)]
+    submit: bool,
+    #[serde(default)]
+    when_ready: bool,
+}
+
+async fn type_in(
+    State(engine): Shared,
+    Param((id, name)): Param<(String, String)>,
+    Body(request): Body<TypeRequest>,
+) -> Answer {
+    use terminals::status::State as Says;
+    agent_of(&engine, &id)?;
+    if !is_name(&name) || request.text.is_empty() || request.text.len() > MOST_TYPED || request.text.contains('\0') {
+        return Err(INVALID_REQUEST);
+    }
+    let folder = engine.terminals.folders.join(&id).join(&name);
+    let says = || terminals::status::Statuses::read(&folder).status.map(|status| status.state);
+    if request.when_ready {
+        let until = tokio::time::Instant::now() + READY_WITHIN;
+        while !matches!(says(), Some(Says::Idle | Says::Done)) && tokio::time::Instant::now() < until {
+            tokio::time::sleep(READY_LOOK).await;
+        }
+    }
+    if says() == Some(Says::Blocked) {
+        return Err(TERMINAL_WAITING);
+    }
+    match terminals::type_into(&engine.terminals, &id, &name, &request.text, request.submit).await {
+        None => Err(TERMINAL_NOT_FOUND),
+        Some(false) => Err(TERMINAL_UNAVAILABLE),
+        Some(true) => Ok(StatusCode::NO_CONTENT.into_response()),
+    }
 }
 
 async fn close(State(engine): Shared, Param((id, name)): Param<(String, String)>) -> Answer {

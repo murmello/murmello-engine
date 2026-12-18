@@ -1,6 +1,6 @@
 export type ContractVersion = { generation: number; revision: number };
 
-export const contractVersion: ContractVersion = { generation: 2, revision: 0 };
+export const contractVersion: ContractVersion = { generation: 2, revision: 1 };
 
 export type EngineFit = 'fits' | 'engine_too_old' | 'engine_too_new';
 
