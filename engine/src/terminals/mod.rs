@@ -2,10 +2,9 @@
 
 pub mod commands;
 mod integration;
-mod replay;
+mod shown;
 pub mod status;
 
-use std::collections::VecDeque;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
@@ -19,9 +18,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast;
 
-pub const RING: usize = 2 << 20;
 pub const LINGER: Duration = Duration::from_secs(60);
-const MAX_FRAME: usize = RING;
+const MAX_FRAME: usize = 2 << 20;
+const REPLAY_PART: usize = 256 << 10;
 const HOLDER_WITHIN: Duration = Duration::from_secs(30);
 const SUBMIT_AFTER: Duration = Duration::from_millis(400);
 const TYPED_WITHIN: Duration = Duration::from_secs(5);
@@ -325,7 +324,7 @@ pub async fn close_all(places: &Places, agent: &str) {
 }
 
 struct Shared {
-    ring: Mutex<VecDeque<u8>>,
+    shown: Mutex<shown::Shown>,
     exit: Mutex<Option<i32>>,
     output: broadcast::Sender<Vec<u8>>,
     ended: tokio::sync::watch::Receiver<bool>,
@@ -439,11 +438,14 @@ fn close_on_exec(fd: &OwnedFd) -> std::io::Result<()> {
 }
 
 fn show(shared: &Shared, bytes: Vec<u8>) {
-    let mut ring = locked(&shared.ring);
-    ring.extend(bytes.iter().copied());
-    let over = ring.len().saturating_sub(RING);
-    ring.drain(..over);
+    let mut shown = locked(&shared.shown);
+    shown.take(&bytes);
     let _ = shared.output.send(bytes);
+}
+
+fn fit(shared: &Shared, cols: u16, rows: u16) {
+    locked(&shared.shown).fit(cols, rows);
+    set_size(shared.master.as_raw_fd(), cols, rows);
 }
 
 fn cols(fd: RawFd) -> u16 {
@@ -605,7 +607,7 @@ async fn hold(dir: &Path, socket_path: &Path, spec: &Spec) -> std::io::Result<()
     let (output, _) = broadcast::channel(256);
     let (ended_tx, mut ended_rx) = tokio::sync::watch::channel(false);
     let shared = Arc::new(Shared {
-        ring: Mutex::new(VecDeque::new()),
+        shown: Mutex::new(shown::Shown::new(size.ws_col, size.ws_row)),
         exit: Mutex::new(None),
         output,
         ended: ended_rx.clone(),
@@ -691,20 +693,22 @@ async fn serve_client(shared: Arc<Shared>, stream: UnixStream) {
         let _ = writer.write_all(&frame(kind::TYPE, &[u8::from(done)])).await;
         return;
     }
-    let ring = || replay::replayable(&locked(&shared.ring).iter().copied().collect::<Vec<u8>>());
     if first == kind::SNAPSHOT {
-        let _ = writer.write_all(&frame(kind::OUTPUT, &ring())).await;
+        let text = locked(&shared.shown).text();
+        let _ = writer.write_all(&frame(kind::OUTPUT, &text)).await;
         return;
     }
     if let (kind::RESIZE, Some((cols, rows))) = (first, size_of(&payload)) {
-        set_size(shared.master.as_raw_fd(), cols, rows);
+        fit(&shared, cols, rows);
     }
-    let (mut live, replayed) = {
-        let held = locked(&shared.ring);
-        (shared.output.subscribe(), replay::replayable(&held.iter().copied().collect::<Vec<u8>>()))
+    let (mut live, drawn) = {
+        let shown = locked(&shared.shown);
+        (shared.output.subscribe(), shown.drawn())
     };
-    if writer.write_all(&frame(kind::OUTPUT, &replayed)).await.is_err() {
-        return;
+    for part in drawn.chunks(REPLAY_PART) {
+        if writer.write_all(&frame(kind::OUTPUT, part)).await.is_err() {
+            return;
+        }
     }
     redraw(&shared);
     let exit_now = *locked(&shared.exit);
@@ -756,7 +760,7 @@ async fn serve_client(shared: Arc<Shared>, stream: UnixStream) {
             }
             kind::RESIZE => {
                 if let Some((cols, rows)) = size_of(&payload) {
-                    set_size(shared.master.as_raw_fd(), cols, rows);
+                    fit(&shared, cols, rows);
                 }
             }
             kind::CLOSE => {
