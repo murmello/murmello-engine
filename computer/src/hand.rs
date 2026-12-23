@@ -17,9 +17,10 @@ use crate::view::{FIELDS, For, Node, Query, View, changes};
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
 const WAKES_WITHIN: Duration = Duration::from_secs(5);
 const TAKES_WITHIN: Duration = Duration::from_millis(600);
-const PAGE_ANSWERS: Duration = Duration::from_millis(120);
+const PAGE_ANSWERS: Duration = Duration::from_millis(400);
 const NEWS_WITHIN: Duration = Duration::from_millis(500);
 const ROUSES: Duration = Duration::from_millis(80);
+const MOST_STEPS: usize = 200;
 const STILL: Duration = Duration::from_millis(40);
 const STILL_AFTER_PRESS: Duration = Duration::from_millis(150);
 const BUSY_WITHIN: Duration = Duration::from_secs(3);
@@ -124,14 +125,21 @@ impl Target {
 
     fn answered(&mut self) -> Rc<View> {
         let Some(pressed) = self.pressed.take().filter(|_| self.web) else { return self.look() };
-        let last = std::mem::take(&mut self.last);
-        loop {
-            let view = self.look();
-            if self.last != last || pressed.elapsed() > PAGE_ANSWERS {
-                return view;
-            }
+        let old = std::mem::take(&mut self.last);
+        let mut view = self.look();
+        while self.last == old && pressed.elapsed() < PAGE_ANSWERS {
             std::thread::sleep(LOOK_AGAIN / 2);
+            view = self.look();
         }
+        while self.last != old && pressed.elapsed() < SETTLES_WITHIN {
+            let last = std::mem::take(&mut self.last);
+            std::thread::sleep(LOOK_AGAIN);
+            view = self.look();
+            if self.last == last {
+                break;
+            }
+        }
+        view
     }
 
     fn wake(&mut self) {
@@ -177,6 +185,7 @@ impl Hand {
             prior: None,
             did: false,
             settled: false,
+
             roused: None,
         };
         target.wake();
@@ -321,7 +330,11 @@ impl Hand {
             let (view, index) = self.find(at, query, purpose, most)?;
             let node = &view.nodes[index];
             let wanted = match what {
-                Fill::Text(text) if FIELDS.contains(&node.role.as_str()) && node.subrole != "AXSecureTextField" => {
+                Fill::Text(text)
+                    if FIELDS.contains(&node.role.as_str())
+                        && !matches!(node.role.as_str(), "Slider" | "Incrementor")
+                        && node.subrole != "AXSecureTextField" =>
+                {
                     Self::put(node, text);
                     text.as_str()
                 }
@@ -387,10 +400,8 @@ impl Hand {
         if node.role == "PopUpButton" {
             return self.choose(at, query, text, most);
         }
-        if matches!(node.role.as_str(), "Slider" | "Incrementor")
-            && let Ok(number) = text.trim().parse::<f64>()
-            && node.element.set_number("AXValue", number)
-        {
+        if matches!(node.role.as_str(), "Slider" | "Incrementor") {
+            Self::dial(node, text).map_err(|error| format!("{said} {error}"))?;
             self.did(at, format!("fill {said} with {text}"));
             return Ok(());
         }
@@ -406,6 +417,48 @@ impl Hand {
         }
         self.did(at, format!("fill {said}"));
         Ok(())
+    }
+
+    fn dial(node: &Node, text: &str) -> Result<(), String> {
+        let wanted: f64 = text.trim().parse().map_err(|_| format!("takes a number, not \"{text}\""))?;
+        let now = || node.element.text("AXValue").and_then(|value| value.trim().parse::<f64>().ok());
+        let there = |within: Duration| {
+            let started = Instant::now();
+            loop {
+                if now().is_some_and(|value| (value - wanted).abs() < 1e-6) {
+                    return true;
+                }
+                if started.elapsed() > within {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        if there(Duration::ZERO)
+            || (node.element.set_text("AXValue", text.trim()) && there(TAKES_WITHIN / 2))
+            || (node.element.set_number("AXValue", wanted) && there(TAKES_WITHIN / 2))
+        {
+            return Ok(());
+        }
+        for _ in 0..MOST_STEPS {
+            let before = now().unwrap_or(0.0);
+            let step = if before < wanted { "AXIncrement" } else { "AXDecrement" };
+            if node.element.act(step).is_err() {
+                break;
+            }
+            let started = Instant::now();
+            while now() == Some(before) && started.elapsed() < TAKES_WITHIN / 2 {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let after = now().unwrap_or(before);
+            if there(Duration::ZERO) {
+                return Ok(());
+            }
+            if (after - before).abs() < 1e-9 || (before < wanted) != (after < wanted) {
+                break;
+            }
+        }
+        Err(format!("didn’t take {text}: it says \"{}\"", node.element.text("AXValue").unwrap_or_default()))
     }
 
     fn put(node: &Node, text: &str) -> bool {
@@ -468,6 +521,7 @@ impl Hand {
             return Err(format!("{said} asks for a secret, and only the person types those"));
         }
         let before = node.element.text("AXValue").unwrap_or_default();
+        node.element.select(before.encode_utf16().count(), 0);
         if !node.element.set_text("AXSelectedText", text)
             || !Self::holds(&node.element, &format!("{before}{text}"), TAKES_WITHIN / 3)
         {
@@ -592,7 +646,8 @@ impl Hand {
             && node.element.select(before, old.encode_utf16().count())
             && node.element.set_text("AXSelectedText", new)
             && Self::holds(&node.element, &wanted, TAKES_WITHIN);
-        if !taken && !(Self::put(node, &wanted) && Self::holds(&node.element, &wanted, TAKES_WITHIN)) {
+        let taken = taken || (Self::put(node, &wanted) && Self::holds(&node.element, &wanted, TAKES_WITHIN));
+        if !taken {
             return Err(format!("{} didn’t take the change", view.say(index).unwrap_or_default()));
         }
         self.did(at, format!("replace \"{old}\" with \"{new}\""));
@@ -607,7 +662,7 @@ impl Hand {
         let until = Instant::now() + self.left(most);
         loop {
             let view = self.targets[at].look();
-            let found = view.find(query, For::Any);
+            let found = view.find(query, For::Seen);
             let there = match &found {
                 Ok(index) => Some(*index),
                 Err(refusal) if !refusal.may_come => Some(usize::MAX),
@@ -618,8 +673,14 @@ impl Hand {
                 pressed.elapsed() < NEWS_WITHIN && lines.iter().any(|(_, each)| *each == line)
             });
             match there {
-                Some(_) if !gone && !old => return Ok(line),
-                None if gone => return Ok(String::new()),
+                Some(_) if !gone && !old => {
+                    self.targets[at].pressed = None;
+                    return Ok(line);
+                }
+                None if gone => {
+                    self.targets[at].pressed = None;
+                    return Ok(String::new());
+                }
                 _ if Instant::now() >= until => {
                     let words = query.name.as_deref().unwrap_or("it");
                     return Err(if gone {
@@ -704,6 +765,10 @@ impl Hand {
             let Some(before) = target.before.take().filter(|_| target.did) else { continue };
             if !target.settled {
                 target.settled();
+            }
+            let whole = target.seen.as_ref().map(|view| view.outline(None, usize::MAX)).unwrap_or_default();
+            if !whole.is_empty() && told.contains(&whole) {
+                continue;
             }
             let said = changes(&before, &target.last, told, LONGEST_CHANGES);
             out.push(if said.is_empty() {

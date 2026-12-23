@@ -44,7 +44,11 @@
       return this;
     }
     replace(old, text, what, more) {
-      this.#do('replace', { ...(what === undefined ? {} : query(what, more)), text: String(old), option: String(text) });
+      this.#do('replace', {
+        ...(what === undefined ? {} : query(what, more)),
+        text: String(old),
+        option: String(text),
+      });
       return this;
     }
     tick(what, on = true, more) {

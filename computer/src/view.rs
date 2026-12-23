@@ -74,6 +74,7 @@ pub enum For {
     Press,
     Fill,
     Any,
+    Seen,
 }
 
 pub struct Refusal {
@@ -98,6 +99,7 @@ pub struct Query {
 fn plain(role: &str) -> &str {
     match role {
         "TextField" | "TextArea" | "SearchField" => "field",
+        "Incrementor" => "number",
         "CheckBox" => "checkbox",
         "RadioButton" => "radio",
         "PopUpButton" | "MenuButton" => "choice",
@@ -521,7 +523,7 @@ impl View {
             let suits = match purpose {
                 For::Fill => FIELDS.contains(&role) || role == "PopUpButton",
                 For::Press => PRESSED.contains(&role),
-                For::Any => role != "Window",
+                For::Any | For::Seen => role != "Window",
             };
             let fallback =
                 purpose == For::Press && matches!(role, "Row" | "Cell" | "StaticText" | "Image" | "Group" | "Heading");
@@ -533,7 +535,9 @@ impl View {
             } else {
                 let said =
                     if role == "StaticText" { node.value.as_deref().unwrap_or(&node.label) } else { &node.label };
-                closeness(said, asked)
+                let near = closeness(said, asked);
+                let held = node.value.as_deref().filter(|_| purpose == For::Seen && FIELDS.contains(&role));
+                near.max(held.map_or(0, |value| closeness(value, asked)))
             };
             if near == 0 {
                 continue;

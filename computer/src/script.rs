@@ -100,7 +100,8 @@ impl Run {
             }
             "look" => {
                 let most = if asked.all { 60_000 } else { LONGEST_LOOK };
-                Ok(json!(hand.look(at).outline(asked.find.as_deref(), most)))
+                let text = hand.look(at).outline(asked.find.as_deref(), most);
+                Ok(json!(text))
             }
             "read" => {
                 let find = asked.find.as_deref().unwrap_or("").to_lowercase();
