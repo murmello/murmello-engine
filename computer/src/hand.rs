@@ -463,7 +463,7 @@ impl Hand {
 
     fn put(node: &Node, text: &str) -> bool {
         if !node.web && node.role == "TextArea" {
-            let long = node.value.as_deref().unwrap_or("").encode_utf16().count();
+            let long = node.element.text("AXValue").unwrap_or_default().encode_utf16().count();
             if node.element.select(0, long)
                 && node.element.set_text("AXSelectedText", text)
                 && Self::holds(&node.element, text, TAKES_WITHIN / 3)
@@ -748,11 +748,8 @@ impl Hand {
             return Err("that field holds a secret".to_owned());
         }
         let own = FIELDS.contains(&node.role.as_str()) || node.role == "StaticText" || node.role == "PopUpButton";
-        Ok(if own || node.value.as_deref().is_some_and(|value| !value.is_empty()) {
-            node.value.clone().unwrap_or_default()
-        } else {
-            node.label.clone()
-        })
+        let value = node.element.text("AXValue").unwrap_or_default();
+        Ok(if own || !value.is_empty() { value } else { node.label.clone() })
     }
 
     pub fn rest(&mut self) {
