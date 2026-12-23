@@ -6,6 +6,7 @@ mod gate;
 mod hand;
 mod link;
 mod live;
+mod own;
 mod routine;
 mod script;
 mod serve;
@@ -97,7 +98,11 @@ fn command(mut args: Vec<String>) -> Result<ExitCode, String> {
             println!("{}", json!({ "accessibility": now.accessibility, "screen": now.screen_recording }));
             Ok(ExitCode::SUCCESS)
         }
-        "mcp" => serve::serve().map(|()| ExitCode::SUCCESS).map_err(|error| error.to_string()),
+        "mcp" => {
+            let served = serve::serve();
+            own::end();
+            served.map(|()| ExitCode::SUCCESS).map_err(|error| error.to_string())
+        }
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(ExitCode::SUCCESS)
@@ -109,6 +114,9 @@ fn command(mut args: Vec<String>) -> Result<ExitCode, String> {
 fn main() -> ExitCode {
     if let Some(code) = platform_macos::apps::launch_helper::run_launch_helper_if_requested() {
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
+    }
+    if std::env::args().nth(1).as_deref() == Some("mcp") {
+        own::start();
     }
     platform_macos::ax::responsiveness::install_default_messaging_timeout();
     link::start();
