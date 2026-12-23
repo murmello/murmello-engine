@@ -13,8 +13,16 @@ exclude = ["upstream"]
 anyhow = "1"
 base64 = "0.22"
 core-foundation = "0.10"
+image = { version = "0.25", default-features = false, features = ["jpeg"] }
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-foundation = "0.3"
+objc2-quartz-core = "0.3"
 platform-macos = { path = "upstream/libs/cua-driver/rust/crates/platform-macos" }
 rquickjs = { version = "0.14", default-features = false, features = ["std"] }
+screencapturekit = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 

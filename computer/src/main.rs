@@ -1,10 +1,15 @@
 mod allow;
 mod apps;
 mod element;
+mod eyes;
+mod gate;
 mod hand;
+mod link;
+mod live;
 mod routine;
 mod script;
 mod serve;
+mod stage;
 mod view;
 mod work;
 
@@ -24,6 +29,7 @@ const HELP: &str = "murmello-computer: works the apps on this Mac behind what yo
   routines               The routines saved here
   forget <name>          Removes a routine
   guide                  What a script can do
+  permissions [name]     Whether this Mac lets it work; with accessibility or screen, asks for that one
   mcp                    Serves the same to an MCP client on stdio";
 
 fn take(args: &mut Vec<String>, name: &str) -> Option<String> {
@@ -79,6 +85,18 @@ fn command(mut args: Vec<String>) -> Result<ExitCode, String> {
             print!("{}", include_str!("guide.txt"));
             Ok(ExitCode::SUCCESS)
         }
+        "permissions" => {
+            use platform_macos::permissions::status;
+            match args.first().map(String::as_str) {
+                Some("accessibility") => drop(status::request_accessibility()),
+                Some("screen") => drop(status::request_screen_recording()),
+                Some(other) => return Err(format!("there is no permission {other}")),
+                None => {}
+            }
+            let now = status::current_status();
+            println!("{}", json!({ "accessibility": now.accessibility, "screen": now.screen_recording }));
+            Ok(ExitCode::SUCCESS)
+        }
         "mcp" => serve::serve().map(|()| ExitCode::SUCCESS).map_err(|error| error.to_string()),
         "help" | "--help" | "-h" => {
             println!("{HELP}");
@@ -93,8 +111,11 @@ fn main() -> ExitCode {
         return ExitCode::from(u8::try_from(code).unwrap_or(1));
     }
     platform_macos::ax::responsiveness::install_default_messaging_timeout();
-    command(std::env::args().skip(1).collect()).unwrap_or_else(|error| {
-        eprintln!("murmello-computer: {error}");
-        ExitCode::from(2)
+    link::start();
+    stage::host(|| {
+        command(std::env::args().skip(1).collect()).unwrap_or_else(|error| {
+            eprintln!("murmello-computer: {error}");
+            ExitCode::from(2)
+        })
     })
 }

@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::hand::{Fill, Hand};
 use crate::view::Query;
+use crate::{gate, live};
 
 const PRELUDE: &str = include_str!("prelude.js");
 const LONGEST: Duration = Duration::from_secs(90);
@@ -70,6 +71,8 @@ struct Run {
 
 impl Run {
     fn answer(&mut self, op: &str, asked: &Asked) -> Result<Value, String> {
+        let paused = gate::pass()?;
+        self.hand.deadline = self.hand.deadline.map(|deadline| deadline + paused);
         if self.hand.deadline.is_some_and(|deadline| Instant::now() > deadline) {
             return Err("the script ran out of time".to_owned());
         }
@@ -78,6 +81,7 @@ impl Run {
         let query =
             Query { name: asked.name.clone(), role: asked.role.clone(), nth: asked.nth, within: asked.within.clone() };
         let most = Duration::from_secs_f64(asked.seconds.unwrap_or(WAITS).clamp(0.0, 60.0));
+        let find = asked.find.as_deref().unwrap_or("");
         let hand = &mut self.hand;
         let done = |()| Value::Null;
         match op {
@@ -91,7 +95,7 @@ impl Run {
             }
             "apps" => Ok(json!(crate::apps::names())),
             "sleep" => {
-                std::thread::sleep(Duration::from_millis(asked.ms.min(30_000)));
+                gate::nap(Duration::from_millis(asked.ms.min(30_000)));
                 Ok(Value::Null)
             }
             "log" => {
@@ -100,12 +104,12 @@ impl Run {
             }
             "look" => {
                 let most = if asked.all { 60_000 } else { LONGEST_LOOK };
-                let text = hand.look(at).outline(asked.find.as_deref(), most);
+                let text = hand.reads(at, find).outline(asked.find.as_deref(), most);
                 Ok(json!(text))
             }
             "read" => {
-                let find = asked.find.as_deref().unwrap_or("").to_lowercase();
-                let lines = hand.look(at).lines();
+                let lines = hand.reads(at, find).lines();
+                let find = find.to_lowercase();
                 Ok(json!(
                     lines
                         .into_iter()
@@ -185,20 +189,35 @@ fn result<'js>(ctx: &Ctx<'js>, script: &str) -> Result<Value, String> {
 }
 
 pub fn run(script: &str, given: &Value) -> Said {
+    if let Err(refused) = gate::begin() {
+        return Said { text: refused, failed: true, ..Said::default() };
+    }
+    live::run(true);
+    let said = work(script, given);
+    live::run(false);
+    said
+}
+
+fn work(script: &str, given: &Value) -> Said {
     let shared = Rc::new(RefCell::new(Run::default()));
-    let deadline = Instant::now() + LONGEST;
-    shared.borrow_mut().hand.deadline = Some(deadline);
+    let deadline = Rc::new(Cell::new(Instant::now() + LONGEST));
+    shared.borrow_mut().hand.deadline = Some(deadline.get());
     let outcome = (|| {
         let runtime = Runtime::new().map_err(|error| error.to_string())?;
         runtime.set_memory_limit(64 * 1024 * 1024);
-        runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() > deadline)));
+        let until = Rc::clone(&deadline);
+        runtime.set_interrupt_handler(Some(Box::new(move || gate::over(until.get()))));
         let context = Context::full(&runtime).map_err(|error| error.to_string())?;
         context.with(|ctx| {
             let inner = Rc::clone(&shared);
             let host = move |op: String, args: String| -> String {
-                let answer = serde_json::from_str::<Asked>(&args)
-                    .map_err(|error| format!("{op}: {error}"))
-                    .and_then(|asked| inner.borrow_mut().answer(&op, &asked));
+                let answer =
+                    serde_json::from_str::<Asked>(&args).map_err(|error| format!("{op}: {error}")).and_then(|asked| {
+                        let mut run = inner.borrow_mut();
+                        let answer = run.answer(&op, &asked);
+                        deadline.set(run.hand.deadline.unwrap_or_else(Instant::now));
+                        answer
+                    });
                 match answer {
                     Ok(value) => json!({ "value": value }),
                     Err(error) => json!({ "error": error }),
@@ -219,6 +238,8 @@ pub fn run(script: &str, given: &Value) -> Said {
     match outcome {
         Ok(value) => parts.push(shown(&value)),
         Err(error) => {
+            let error = if gate::stopped() { gate::STOPPED.to_owned() } else { error };
+            live::failed(&error);
             parts.push(format!("Stopped: {error}"));
             let done = run.hand.done.join("; ");
             parts.push(if done.is_empty() {
@@ -229,7 +250,9 @@ pub fn run(script: &str, given: &Value) -> Said {
         }
     }
     let told = parts.join("\n");
-    parts.push(run.hand.changed(&told));
+    if !gate::stopped() {
+        parts.push(run.hand.changed(&told));
+    }
     run.hand.rest();
     parts.retain(|part| !part.is_empty());
     let mut text = parts.join("\n\n");

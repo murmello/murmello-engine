@@ -12,6 +12,8 @@ use platform_macos::input::skylight::{post_app_defocus_record, post_window_key_r
 
 use crate::apps::{self, Found};
 use crate::element::Element;
+use crate::gate;
+use crate::live::{self, Place};
 use crate::view::{FIELDS, For, Node, Query, View, changes};
 
 const LOOK_AGAIN: Duration = Duration::from_millis(20);
@@ -90,7 +92,7 @@ impl Target {
             && post_window_key_records(self.pid, self.app.one("AXFocusedWindow").and_then(|own| own.window()), window)
         {
             self.roused = Some(window);
-            std::thread::sleep(ROUSES);
+            gate::nap(ROUSES);
         }
     }
 
@@ -114,7 +116,7 @@ impl Target {
                 self.settled = true;
                 return view;
             }
-            std::thread::sleep(STILL);
+            gate::nap(STILL);
             let last = std::mem::take(&mut self.last);
             view = self.look();
             if self.last != last {
@@ -128,12 +130,12 @@ impl Target {
         let old = std::mem::take(&mut self.last);
         let mut view = self.look();
         while self.last == old && pressed.elapsed() < PAGE_ANSWERS {
-            std::thread::sleep(LOOK_AGAIN / 2);
+            gate::nap(LOOK_AGAIN / 2);
             view = self.look();
         }
         while self.last != old && pressed.elapsed() < SETTLES_WITHIN {
             let last = std::mem::take(&mut self.last);
-            std::thread::sleep(LOOK_AGAIN);
+            gate::nap(LOOK_AGAIN);
             view = self.look();
             if self.last == last {
                 break;
@@ -157,7 +159,7 @@ impl Target {
             if read || !waits || started.elapsed() > WAKES_WITHIN {
                 return;
             }
-            std::thread::sleep(LOOK_AGAIN);
+            gate::nap(LOOK_AGAIN);
         }
     }
 }
@@ -185,12 +187,38 @@ impl Hand {
             prior: None,
             did: false,
             settled: false,
-
             roused: None,
         };
         target.wake();
         self.targets.push(target);
-        self.targets.len() - 1
+        let at = self.targets.len() - 1;
+        self.placed(at);
+        self.step(at, "open", "", None);
+        at
+    }
+
+    fn placed(&self, at: usize) -> bool {
+        let target = &self.targets[at];
+        let Some(top) = target.seen.as_ref().and_then(|view| view.nodes.first()) else { return false };
+        let (Some(window), Some(frame)) = (top.element.window(), top.frame) else { return false };
+        let (app, title) = (target.name.clone(), top.label.clone());
+        live::place(Place { app, pid: target.pid, window, title, frame });
+        true
+    }
+
+    fn step(&self, at: usize, kind: &str, what: &str, value: Option<&str>) {
+        live::step(&self.targets[at].name, kind, what, value);
+    }
+
+    fn aim(&self, at: usize, view: &View, index: usize, press: bool) {
+        let node = &view.nodes[index];
+        let Some(frame) = node.frame.filter(|frame| frame.w > 0.0 && frame.h > 0.0) else { return };
+        if self.placed(at) {
+            let long =
+                matches!(node.role.as_str(), "TextField" | "TextArea" | "SearchField" | "ComboBox" | "Row" | "Cell");
+            let across = if long { (frame.w / 2.0).min(90.0) } else { frame.w / 2.0 };
+            live::point(frame.x + across, frame.y + (frame.h / 2.0).min(60.0), press);
+        }
     }
 
     pub fn open(&mut self, name: &str, file: Option<&str>, window: Option<String>) -> Result<usize, String> {
@@ -205,7 +233,14 @@ impl Hand {
 
     pub fn look(&mut self, at: usize) -> Rc<View> {
         let target = &mut self.targets[at];
-        if target.pressed.is_some() { target.settled() } else { target.look() }
+        let view = if target.pressed.is_some() { target.settled() } else { target.look() };
+        self.placed(at);
+        view
+    }
+
+    pub fn reads(&mut self, at: usize, find: &str) -> Rc<View> {
+        self.step(at, "look", find, None);
+        self.look(at)
     }
 
     fn find(&mut self, at: usize, query: &Query, purpose: For, most: Duration) -> Result<(Rc<View>, usize), String> {
@@ -223,11 +258,11 @@ impl Hand {
         loop {
             match view.find(query, purpose) {
                 Ok(index) if ready(&view, index) => return Ok((view, index)),
-                Ok(index) if Instant::now() >= until => {
+                Ok(index) if gate::over(until) => {
                     return Err(format!("{} can’t be used now", view.say(index).unwrap_or_default()));
                 }
-                Err(refusal) if !refusal.may_come || Instant::now() >= until => return Err(refusal.words),
-                _ => std::thread::sleep(LOOK_AGAIN),
+                Err(refusal) if !refusal.may_come || gate::over(until) => return Err(refusal.words),
+                _ => gate::nap(LOOK_AGAIN),
             }
             view = self.targets[at].look();
         }
@@ -283,6 +318,8 @@ impl Hand {
         let node = &view.nodes[index];
         let said = view.say(index).unwrap_or_default();
         let role = node.role.as_str();
+        self.aim(at, &view, index, true);
+        self.step(at, if twice { "open_item" } else { "press" }, &view.called(index), None);
         let pressed = if twice {
             node.element.act("AXOpen").is_ok()
         } else if matches!(role, "TextField" | "TextArea" | "ComboBox") {
@@ -310,6 +347,8 @@ impl Hand {
         let element = &view.nodes[index].element;
         let said = view.say(index).unwrap_or_default();
         let wanted = if on { "1" } else { "0" };
+        self.aim(at, &view, index, true);
+        self.step(at, if on { "tick" } else { "untick" }, &view.called(index), None);
         if !Self::holds(element, wanted, Duration::ZERO) {
             let _ = element.act("AXPress");
             if !Self::holds(element, wanted, TAKES_WITHIN) {
@@ -329,6 +368,7 @@ impl Hand {
             let purpose = if matches!(what, Fill::Text(_)) { For::Fill } else { For::Press };
             let (view, index) = self.find(at, query, purpose, most)?;
             let node = &view.nodes[index];
+            self.aim(at, &view, index, false);
             let wanted = match what {
                 Fill::Text(text)
                     if FIELDS.contains(&node.role.as_str())
@@ -347,12 +387,16 @@ impl Hand {
                     wanted
                 }
             };
-            set.push((node.element.clone(), wanted, view.say(index).unwrap_or_default()));
+            set.push((node.element.clone(), wanted, view.say(index).unwrap_or_default(), view.called(index)));
         }
         let started = Instant::now();
-        for ((element, wanted, said), (query, what)) in set.into_iter().zip(all) {
+        for ((element, wanted, said, name), (query, what)) in set.into_iter().zip(all) {
             let left = if wanted.is_empty() { Duration::ZERO } else { TAKES_WITHIN.saturating_sub(started.elapsed()) };
             if Self::holds(&element, wanted, left) {
+                match what {
+                    Fill::Text(text) => self.step(at, "fill", &name, Some(text)),
+                    Fill::On(on) => self.step(at, if *on { "tick" } else { "untick" }, &name, None),
+                }
                 self.did(at, format!("fill {said}"));
                 continue;
             }
@@ -370,10 +414,10 @@ impl Hand {
             if item.text("AXEnabled").as_deref() == Some("1") {
                 return true;
             }
-            if started.elapsed() > TAKES_WITHIN / 2 {
+            if started.elapsed() > TAKES_WITHIN / 2 || gate::stopped() {
                 return false;
             }
-            std::thread::sleep(LOOK_AGAIN);
+            gate::nap(LOOK_AGAIN);
         }
     }
 
@@ -383,10 +427,10 @@ impl Hand {
             if element.text("AXValue").is_some_and(|value| same(&value, text)) {
                 return true;
             }
-            if started.elapsed() > within {
+            if started.elapsed() > within || gate::stopped() {
                 return false;
             }
-            std::thread::sleep(Duration::from_millis(5));
+            gate::nap(Duration::from_millis(5));
         }
     }
 
@@ -400,6 +444,8 @@ impl Hand {
         if node.role == "PopUpButton" {
             return self.choose(at, query, text, most);
         }
+        self.aim(at, &view, index, false);
+        self.step(at, "fill", &view.called(index), Some(text));
         if matches!(node.role.as_str(), "Slider" | "Incrementor") {
             Self::dial(node, text).map_err(|error| format!("{said} {error}"))?;
             self.did(at, format!("fill {said} with {text}"));
@@ -431,7 +477,7 @@ impl Hand {
                 if started.elapsed() > within {
                     return false;
                 }
-                std::thread::sleep(Duration::from_millis(5));
+                gate::nap(Duration::from_millis(5));
             }
         };
         if there(Duration::ZERO)
@@ -448,7 +494,7 @@ impl Hand {
             }
             let started = Instant::now();
             while now() == Some(before) && started.elapsed() < TAKES_WITHIN / 2 {
-                std::thread::sleep(Duration::from_millis(5));
+                gate::nap(Duration::from_millis(5));
             }
             let after = now().unwrap_or(before);
             if there(Duration::ZERO) {
@@ -510,6 +556,8 @@ impl Hand {
 
     pub fn write(&mut self, at: usize, query: Option<&Query>, text: &str, most: Duration) -> Result<(), String> {
         let Some(query) = query else {
+            self.placed(at);
+            self.step(at, "type", "", Some(text));
             self.keys(at, text)?;
             self.pressed(at, "type".to_owned());
             return Ok(());
@@ -520,6 +568,8 @@ impl Hand {
         if node.subrole == "AXSecureTextField" {
             return Err(format!("{said} asks for a secret, and only the person types those"));
         }
+        self.aim(at, &view, index, true);
+        self.step(at, "type", &view.called(index), Some(text));
         let before = node.element.text("AXValue").unwrap_or_default();
         node.element.select(before.encode_utf16().count(), 0);
         if !node.element.set_text("AXSelectedText", text)
@@ -537,6 +587,8 @@ impl Hand {
 
     pub fn key(&mut self, at: usize, keys: &str) -> Result<(), String> {
         self.targets[at].rouse();
+        self.placed(at);
+        self.step(at, "key", keys, None);
         let (key, held) = split_keys(keys);
         let held: Vec<&str> = held.iter().map(String::as_str).collect();
         let item = self.shortcut(at, &key, &held);
@@ -551,6 +603,8 @@ impl Hand {
         let (view, index) = self.find(at, query, For::Fill, most)?;
         let node = &view.nodes[index];
         let said = view.say(index).unwrap_or_default();
+        self.aim(at, &view, index, true);
+        self.step(at, "choose", &view.called(index), Some(option));
         let has = |element: &Element, within: Duration| Self::holds(element, option, within);
         if has(&node.element, Duration::ZERO)
             || (node.element.can_set("AXValue")
@@ -561,7 +615,7 @@ impl Hand {
             return Ok(());
         }
         if node.web && node.element.set_flag("AXFocused", true) {
-            std::thread::sleep(LOOK_AGAIN);
+            gate::nap(LOOK_AGAIN);
             self.keys(at, option)?;
             if has(&node.element, TAKES_WITHIN) {
                 self.pressed(at, format!("choose {option} in {said}"));
@@ -582,7 +636,7 @@ impl Hand {
                 }
                 waiting.extend(read.children);
             }
-            std::thread::sleep(LOOK_AGAIN);
+            gate::nap(LOOK_AGAIN);
         }
         let _ = node.element.act("AXCancel");
         Err(format!("{said} has no choice called \"{option}\""))
@@ -592,6 +646,8 @@ impl Hand {
         self.targets[at].rouse();
         let bar = self.targets[at].app.one("AXMenuBar").ok_or("this app has no menus")?;
         let _ = self.targets[at].look();
+        self.placed(at);
+        self.step(at, "menu", &path.join(" › "), None);
         let mut here = bar;
         for (step, asked) in path.iter().enumerate() {
             let mut names = Vec::new();
@@ -640,6 +696,8 @@ impl Hand {
         if times != 1 {
             return Err(format!("\"{old}\" is there {times} times: give more of the words around it"));
         }
+        self.aim(at, &view, index, true);
+        self.step(at, "replace", old, Some(new));
         let wanted = value.replacen(old, new, 1);
         let before = value.split(old).next().unwrap_or("").encode_utf16().count();
         let taken = !node.web
@@ -681,7 +739,7 @@ impl Hand {
                     self.targets[at].pressed = None;
                     return Ok(String::new());
                 }
-                _ if Instant::now() >= until => {
+                _ if gate::over(until) => {
                     let words = query.name.as_deref().unwrap_or("it");
                     return Err(if gone {
                         format!("\"{words}\" is still there")
@@ -689,7 +747,7 @@ impl Hand {
                         format!("\"{words}\" didn’t come. Now:\n{}", view.outline(None, 1500))
                     });
                 }
-                _ => std::thread::sleep(LOOK_AGAIN),
+                _ => gate::nap(LOOK_AGAIN),
             }
         }
     }
@@ -699,6 +757,8 @@ impl Hand {
         let top = view.nodes.first().ok_or("no window is open")?;
         let window = top.element.window().ok_or("its window couldn’t be told")?;
         let bytes = screenshot_window_bytes(window).map_err(|error| error.to_string())?;
+        self.placed(at);
+        self.step(at, "picture", "", None);
         let longest = top.frame.map_or(1400.0, |frame| frame.w.max(frame.h));
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         resize_png_if_needed(&bytes, longest as u32).map_err(|error| error.to_string())
@@ -712,6 +772,9 @@ impl Hand {
         if x < 0.0 || y < 0.0 || x > bounds.w || y > bounds.h {
             return Err(format!("{x},{y} is outside the window, which is {} by {}", bounds.w, bounds.h));
         }
+        self.placed(at);
+        live::point(bounds.x + x, bounds.y + y, true);
+        self.step(at, "click", &format!("{x:.0}, {y:.0}"), None);
         self.point(at, window, (bounds.x + x, bounds.y + y), (x, y), count)?;
         self.pressed(at, format!("click {x},{y}"));
         Ok(())
@@ -720,11 +783,15 @@ impl Hand {
     pub fn scroll(&mut self, at: usize, query: Option<&Query>, pages: f64, most: Duration) -> Result<(), String> {
         if let Some(query) = query {
             let (view, index) = self.find(at, query, For::Any, most)?;
+            self.aim(at, &view, index, false);
+            self.step(at, "scroll", &view.called(index), None);
             view.nodes[index].element.act("AXScrollToVisible").map_err(|_| "it can’t be scrolled to".to_owned())?;
             self.pressed(at, format!("scroll to {}", view.say(index).unwrap_or_default()));
             return Ok(());
         }
         let view = self.look(at);
+        self.placed(at);
+        self.step(at, "scroll", "", None);
         let bars = view.nodes.iter().filter(|node| node.role == "ScrollArea").filter_map(|node| {
             Some((node.frame.map_or(0.0, |frame| frame.w * frame.h), node.element.one("AXVerticalScrollBar")?))
         });

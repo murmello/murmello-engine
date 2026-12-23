@@ -356,6 +356,13 @@ impl View {
         said.join(" ")
     }
 
+    pub fn called(&self, index: usize) -> String {
+        let node = &self.nodes[index];
+        let value = node.value.as_deref().filter(|_| node.role == "StaticText").unwrap_or("");
+        let own = if node.label.is_empty() { value } else { &node.label };
+        if own.is_empty() { plain(&node.role).to_owned() } else { short(own, LONG_TEXT) }
+    }
+
     pub fn say(&self, index: usize) -> Option<String> {
         let node = &self.nodes[index];
         let value = node.value.as_deref().unwrap_or("");
