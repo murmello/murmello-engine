@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="docs/icon.png" width="128" height="128" alt="Murmello's icon: three heads, one behind the other">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/icon-light.png">
+    <img src="docs/icon.png" width="128" height="128" alt="Murmello's icon: an m made of three pieces side by side">
+  </picture>
 </p>
 
 <h1 align="center">The Murmello engine</h1>
