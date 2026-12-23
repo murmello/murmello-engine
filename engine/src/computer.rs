@@ -15,6 +15,8 @@ use crate::api::Engine;
 use crate::model::{AgentRecord, AgentState, ComputerState, ComputerUse};
 use crate::terminals::{frame, read_frame};
 
+const TAKERS: [&str; 3] = ["claude", "codex", "opencode"];
+const CONVERSATIONS: [&str; 1] = ["claude-code"];
 const SETTING: &str = "computer";
 const WORDS: u8 = 1;
 const PICTURE: u8 = 2;
@@ -212,10 +214,6 @@ impl Computer {
 
     pub fn on(&self) -> bool {
         held(&self.choices).on
-    }
-
-    pub fn without(&self) -> Vec<String> {
-        held(&self.choices).without.iter().cloned().collect()
     }
 
     pub fn given_to(&self, agent: &str) -> bool {
@@ -521,6 +519,32 @@ pub async fn go_on(engine: &Engine, id: &str) {
     }
 }
 
+pub fn agents(engine: &Engine) -> Vec<Value> {
+    let agents = engine.store.agents();
+    let live = held(&engine.computer.live);
+    let choices = held(&engine.computer.choices);
+    agents
+        .iter()
+        .filter(|agent| agent.state != AgentState::Ended)
+        .map(|agent| {
+            json!({
+                "id": agent.id,
+                "on": !choices.without.contains(&agent.id),
+                "able": able(agent),
+                "linked": live.get(&agent.id).is_some_and(|live| !live.links.is_empty()),
+            })
+        })
+        .collect()
+}
+
+fn able(agent: &AgentRecord) -> bool {
+    let takes = match agent.command.as_deref() {
+        Some(command) => word_in(command).is_some_and(|word| named(&word).is_some_and(|name| TAKERS.contains(&name))),
+        None => CONVERSATIONS.contains(&agent.runtime.kind.as_str()),
+    };
+    takes && !agent.sandbox
+}
+
 fn servers(engine: &Engine, agent: &AgentRecord) -> Option<(PathBuf, BTreeMap<&'static str, String>)> {
     if !engine.computer.on() || agent.sandbox {
         return None;
@@ -546,8 +570,7 @@ struct Extra {
 
 async fn extra(engine: &Engine, agent: &AgentRecord, word: &str) -> Option<Extra> {
     let (program, environment) = servers(engine, agent)?;
-    let name = Path::new(word).file_name()?.to_str()?;
-    match name {
+    match named(word)? {
         "claude" => {
             let folder = crate::drivers::folder(engine, &agent.id);
             let file = folder.join("tools.json");
@@ -637,14 +660,25 @@ fn program_in(line: &str) -> Option<(usize, usize)> {
     }
 }
 
+fn named(word: &str) -> Option<&str> {
+    Path::new(word.trim_matches(['\'', '"'])).file_name()?.to_str()
+}
+
+fn line_of(command: &[String]) -> Option<(&str, (usize, usize))> {
+    match command {
+        [shell, flag, line] if flag == "-c" && shell.ends_with("sh") => program_in(line).map(|at| (line.as_str(), at)),
+        _ => None,
+    }
+}
+
+fn word_in(command: &[String]) -> Option<String> {
+    line_of(command).map(|(line, (from, to))| line[from..to].to_owned()).or_else(|| command.first().cloned())
+}
+
 pub async fn given(engine: &Engine, agent: &AgentRecord, command: &[String]) -> Vec<String> {
     let mut given = command.to_vec();
-    let line = match command {
-        [shell, flag, line] if flag == "-c" && shell.ends_with("sh") => program_in(line).map(|at| (line, at)),
-        _ => None,
-    };
-    let word = line.map(|(line, (from, to))| line[from..to].to_owned()).or_else(|| command.first().cloned());
-    let Some(more) = (match word {
+    let line = line_of(command);
+    let Some(more) = (match word_in(command) {
         Some(word) => extra(engine, agent, &word).await,
         None => None,
     }) else {

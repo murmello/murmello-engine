@@ -22,6 +22,17 @@ export const allowedApp = named(
   'An app the person lets agents use.',
 );
 
+export const computerAgent = named(
+  z.object({
+    id: agentId,
+    on: z.boolean().describe('Whether the person lets it, once agents may at all'),
+    able: z.boolean().describe('Whether its program takes the tool, and it doesn’t run in a sandbox'),
+    linked: z.boolean().describe('Whether it has the tool now; an agent is given it when it starts'),
+  }),
+  'ComputerAgent',
+  'An agent, and whether it may use this computer’s apps.',
+);
+
 export const computerAccess = named(
   z.object({
     on: z.boolean().describe('Whether agents may use this computer’s apps; off until the person turns it on'),
@@ -34,7 +45,7 @@ export const computerAccess = named(
       .nullable()
       .describe('What the system lets the engine do; null when it isn’t available'),
     apps: z.array(allowedApp),
-    without: z.array(agentId).describe('The agents the person keeps from it while the others may'),
+    agents: z.array(computerAgent).describe('The agents on this computer, those that ended left out'),
   }),
   'ComputerAccess',
   'What agents may do with the apps on this computer.',
