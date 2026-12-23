@@ -34,6 +34,7 @@ export const computerAccess = named(
       .nullable()
       .describe('What the system lets the engine do; null when it isn’t available'),
     apps: z.array(allowedApp),
+    without: z.array(agentId).describe('The agents the person keeps from it while the others may'),
   }),
   'ComputerAccess',
   'What agents may do with the apps on this computer.',

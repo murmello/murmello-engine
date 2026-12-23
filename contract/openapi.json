@@ -646,13 +646,22 @@
             "items": {
               "$ref": "#/components/schemas/AllowedApp"
             }
+          },
+          "without": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            },
+            "description": "The agents the person keeps from it while the others may"
           }
         },
         "required": [
           "on",
           "available",
           "permissions",
-          "apps"
+          "apps",
+          "without"
         ]
       },
       "ComputerAnswer": {

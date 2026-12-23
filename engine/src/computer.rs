@@ -214,6 +214,10 @@ impl Computer {
         held(&self.choices).on
     }
 
+    pub fn without(&self) -> Vec<String> {
+        held(&self.choices).without.iter().cloned().collect()
+    }
+
     pub fn given_to(&self, agent: &str) -> bool {
         let choices = held(&self.choices);
         choices.on && !choices.without.contains(agent)
@@ -406,6 +410,14 @@ impl Computer {
 
     fn forget(&self, agent: &str) {
         held(&self.live).remove(agent);
+    }
+
+    fn removed(&self, store: &crate::store::Store, agent: &str) {
+        self.forget(agent);
+        let mut choices = held(&self.choices);
+        if choices.without.remove(agent) {
+            store.put_setting(SETTING, &serde_json::to_string(&*choices).unwrap_or_default());
+        }
     }
 
     pub fn shows(&self, agent: &str) {
@@ -751,7 +763,8 @@ pub fn start(engine: &Arc<Engine>) {
             match said.frame["type"].as_str().unwrap_or("") {
                 "agent.turn.started" => go_on(&engine, id).await,
                 "agent.turn.ended" => engine.computer.rests(id),
-                "agent.ended" | "agent.removed" => engine.computer.forget(id),
+                "agent.ended" => engine.computer.forget(id),
+                "agent.removed" => engine.computer.removed(&engine.store, id),
                 _ => {}
             }
         }

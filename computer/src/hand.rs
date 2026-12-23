@@ -556,6 +556,10 @@ impl Hand {
 
     pub fn write(&mut self, at: usize, query: Option<&Query>, text: &str, most: Duration) -> Result<(), String> {
         let Some(query) = query else {
+            let focused = self.targets[at].app.one("AXFocusedUIElement");
+            if focused.and_then(|field| field.text("AXSubrole")).as_deref() == Some("AXSecureTextField") {
+                return Err("the field with the focus asks for a secret, and only the person types those".to_owned());
+            }
             self.placed(at);
             self.step(at, "type", "", Some(text));
             self.keys(at, text)?;
@@ -717,6 +721,7 @@ impl Hand {
             self.targets[at].settled();
             return Ok(String::new());
         }
+        self.step(at, "wait", query.name.as_deref().unwrap_or(""), None);
         let until = Instant::now() + self.left(most);
         loop {
             let view = self.targets[at].look();

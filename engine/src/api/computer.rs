@@ -36,6 +36,7 @@ fn now(engine: &Engine, permissions: Option<&computer::Permissions>) -> Answer {
             "available": computer::program().is_some(),
             "permissions": permissions,
             "apps": computer::apps(engine),
+            "without": engine.computer.without(),
         }),
     )
 }
