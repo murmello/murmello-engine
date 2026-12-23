@@ -131,6 +131,7 @@ impl Run {
                     .collect();
                 hand.fill_all(at, &fields, most).map(done)
             }
+            "replace" => hand.replace(at, &query, &asked.text, &asked.option, most).map(done),
             "tick" => hand.tick(at, &query, asked.on, most).map(done),
             "choose" => hand.choose(at, &query, &asked.option, most).map(done),
             "type" => hand.write(at, named.then_some(&query), &asked.text, most).map(done),

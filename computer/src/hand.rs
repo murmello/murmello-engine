@@ -21,6 +21,8 @@ const PAGE_ANSWERS: Duration = Duration::from_millis(120);
 const NEWS_WITHIN: Duration = Duration::from_millis(500);
 const ROUSES: Duration = Duration::from_millis(80);
 const STILL: Duration = Duration::from_millis(40);
+const STILL_AFTER_PRESS: Duration = Duration::from_millis(150);
+const BUSY_WITHIN: Duration = Duration::from_secs(3);
 const SETTLES_WITHIN: Duration = Duration::from_millis(1500);
 const LONGEST_CHANGES: usize = 4000;
 
@@ -38,6 +40,7 @@ pub struct Target {
     pressed: Option<Instant>,
     prior: Option<(Instant, Lines)>,
     did: bool,
+    settled: bool,
     roused: Option<u32>,
 }
 
@@ -98,6 +101,27 @@ impl Target {
         }
     }
 
+    fn settled(&mut self) -> Rc<View> {
+        let quiet = if self.web && self.prior.is_some() && self.did { STILL_AFTER_PRESS } else { STILL };
+        let started = Instant::now();
+        let mut view = if self.seen.is_none() || self.pressed.is_some() { self.answered() } else { self.look() };
+        let mut still = Instant::now();
+        loop {
+            let busy = view.busy();
+            let most = if busy { BUSY_WITHIN } else { SETTLES_WITHIN };
+            if (still.elapsed() >= quiet && !busy) || started.elapsed() > most {
+                self.settled = true;
+                return view;
+            }
+            std::thread::sleep(STILL);
+            let last = std::mem::take(&mut self.last);
+            view = self.look();
+            if self.last != last {
+                still = Instant::now();
+            }
+        }
+    }
+
     fn answered(&mut self) -> Rc<View> {
         let Some(pressed) = self.pressed.take().filter(|_| self.web) else { return self.look() };
         let last = std::mem::take(&mut self.last);
@@ -152,6 +176,7 @@ impl Hand {
             pressed: None,
             prior: None,
             did: false,
+            settled: false,
             roused: None,
         };
         target.wake();
@@ -170,7 +195,8 @@ impl Hand {
     }
 
     pub fn look(&mut self, at: usize) -> Rc<View> {
-        self.targets[at].answered()
+        let target = &mut self.targets[at];
+        if target.pressed.is_some() { target.settled() } else { target.look() }
     }
 
     fn find(&mut self, at: usize, query: &Query, purpose: For, most: Duration) -> Result<(Rc<View>, usize), String> {
@@ -200,6 +226,7 @@ impl Hand {
 
     fn did(&mut self, at: usize, what: String) {
         self.targets[at].did = true;
+        self.targets[at].settled = false;
         self.done.push(what);
     }
 
@@ -479,13 +506,22 @@ impl Hand {
             self.pressed(at, format!("choose {option} in {said}"));
             return Ok(());
         }
+        if node.web && node.element.set_flag("AXFocused", true) {
+            std::thread::sleep(LOOK_AGAIN);
+            self.keys(at, option)?;
+            if has(&node.element, TAKES_WITHIN) {
+                self.pressed(at, format!("choose {option} in {said}"));
+                return Ok(());
+            }
+        }
         node.element.act("AXPress").map_err(|_| format!("{said} didn’t open"))?;
         let started = Instant::now();
         while started.elapsed() < self.left(Duration::from_secs(2)) {
             let mut waiting = node.element.many("AXChildren");
             while let Some(each) = waiting.pop() {
                 let Ok(read) = each.read() else { continue };
-                if read.role == "AXMenuItem" && (same(&read.title, option) || same(&read.about, option)) {
+                let names = [Some(read.title.as_str()), Some(read.about.as_str()), read.value.as_deref()];
+                if read.role == "AXMenuItem" && names.into_iter().flatten().any(|name| same(name, option)) {
                     each.act("AXPress").map_err(|_| format!("{option} couldn’t be chosen"))?;
                     self.pressed(at, format!("choose {option} in {said}"));
                     return Ok(());
@@ -532,7 +568,42 @@ impl Hand {
         Ok(())
     }
 
+    pub fn replace(&mut self, at: usize, query: &Query, old: &str, new: &str, most: Duration) -> Result<(), String> {
+        let named = query.name.is_some() || query.role.is_some() || query.nth.is_some();
+        let (view, index) = if named {
+            self.find(at, query, For::Fill, most)?
+        } else {
+            let view = self.look(at);
+            let has = |node: &Node| {
+                FIELDS.contains(&node.role.as_str()) && node.value.as_deref().is_some_and(|value| value.contains(old))
+            };
+            let index = view.nodes.iter().position(has).ok_or_else(|| format!("no field here says \"{old}\""))?;
+            (view, index)
+        };
+        let node = &view.nodes[index];
+        let value = node.element.text("AXValue").unwrap_or_default();
+        let times = value.matches(old).count();
+        if times != 1 {
+            return Err(format!("\"{old}\" is there {times} times: give more of the words around it"));
+        }
+        let wanted = value.replacen(old, new, 1);
+        let before = value.split(old).next().unwrap_or("").encode_utf16().count();
+        let taken = !node.web
+            && node.element.select(before, old.encode_utf16().count())
+            && node.element.set_text("AXSelectedText", new)
+            && Self::holds(&node.element, &wanted, TAKES_WITHIN);
+        if !taken && !(Self::put(node, &wanted) && Self::holds(&node.element, &wanted, TAKES_WITHIN)) {
+            return Err(format!("{} didn’t take the change", view.say(index).unwrap_or_default()));
+        }
+        self.did(at, format!("replace \"{old}\" with \"{new}\""));
+        Ok(())
+    }
+
     pub fn wait(&mut self, at: usize, query: &Query, gone: bool, most: Duration) -> Result<String, String> {
+        if query.name.is_none() && query.role.is_none() {
+            self.targets[at].settled();
+            return Ok(String::new());
+        }
         let until = Instant::now() + self.left(most);
         loop {
             let view = self.targets[at].look();
@@ -631,17 +702,8 @@ impl Hand {
         let mut out = Vec::new();
         for target in &mut self.targets {
             let Some(before) = target.before.take().filter(|_| target.did) else { continue };
-            let started = Instant::now();
-            if target.seen.is_none() || target.pressed.is_some() {
-                target.answered();
-            }
-            loop {
-                let last = std::mem::take(&mut target.last);
-                std::thread::sleep(STILL);
-                target.look();
-                if target.last == last || started.elapsed() > SETTLES_WITHIN {
-                    break;
-                }
+            if !target.settled {
+                target.settled();
             }
             let said = changes(&before, &target.last, told, LONGEST_CHANGES);
             out.push(if said.is_empty() {

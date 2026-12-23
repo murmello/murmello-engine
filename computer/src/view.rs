@@ -143,6 +143,12 @@ fn short(text: &str, most: usize) -> String {
     if one.chars().count() <= most { one } else { one.chars().take(most).collect::<String>() + "…" }
 }
 
+fn lines_kept(text: &str, most: usize) -> String {
+    let lines: Vec<String> = text.trim_end().lines().map(|line| short(line, most)).collect();
+    let whole = lines.join("\\n");
+    if whole.chars().count() <= most { whole } else { whole.chars().take(most).collect::<String>() + "…" }
+}
+
 fn closeness(label: &str, asked: &str) -> usize {
     let (label, asked) = (label.trim(), asked.trim());
     if label.is_empty() {
@@ -310,11 +316,19 @@ impl View {
                     .and_then(|title| title.text("AXValue").or_else(|| title.text("AXTitle")))
                     .unwrap_or_default()
             } else if WHOLE.contains(&node.role.as_str()) {
-                self.inside(index)
+                let inside = self.inside(index);
+                if inside.is_empty() && node.role == "MenuItem" { node.value.clone().unwrap_or(inside) } else { inside }
             } else {
                 continue;
             };
             self.nodes[index].label = short(&label, 160);
+        }
+        let mut unnamed = 0;
+        for node in &mut self.nodes {
+            if node.label.is_empty() && FIELDS.contains(&node.role.as_str()) {
+                unnamed += 1;
+                node.label = format!("#{unnamed}");
+            }
         }
     }
 
@@ -372,7 +386,7 @@ impl View {
             "RadioButton" | "Heading" | "Window" | "Link" | "WebArea" => {}
             _ if node.subrole == "AXSecureTextField" => line += " (secret)",
             _ if FIELDS.contains(&node.role.as_str()) => {
-                let _ = write!(line, " = \"{}\"", short(value, LONG_TEXT));
+                let _ = write!(line, " = \"{}\"", lines_kept(value, LONG_TEXT));
             }
             _ if !value.is_empty() && value != node.label => {
                 let _ = write!(line, " = \"{}\"", short(value, LONG_TEXT));
@@ -485,6 +499,14 @@ impl View {
             out += "(the window has more than could be read)\n";
         }
         out.trim_end().to_owned()
+    }
+
+    pub fn busy(&self) -> bool {
+        self.nodes.iter().any(|node| {
+            let text = node.value.as_deref().filter(|value| !value.is_empty()).unwrap_or(&node.label);
+            matches!(node.role.as_str(), "BusyIndicator" | "ProgressIndicator")
+                || (node.role == "StaticText" && text.len() < 40 && text.to_lowercase().starts_with("loading"))
+        })
     }
 
     pub fn find(&self, query: &Query, purpose: For) -> Result<usize, Refusal> {

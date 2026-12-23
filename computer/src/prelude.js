@@ -43,6 +43,10 @@
       else this.#do('fill', { ...query(what, more), text: String(text) });
       return this;
     }
+    replace(old, text, what, more) {
+      this.#do('replace', { ...(what === undefined ? {} : query(what, more)), text: String(old), option: String(text) });
+      return this;
+    }
     tick(what, on = true, more) {
       this.#do('tick', { ...query(what, more), on });
       return this;
