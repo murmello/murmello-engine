@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::element::Frame;
 use crate::stage::{self, Cue};
-use crate::{eyes, link};
+use crate::{eyes, gate, link};
 
 const LONG: usize = 120;
 
@@ -47,6 +47,10 @@ pub fn run(on: bool) {
     now().running = on;
     link::say(&json!({ "type": "run", "on": on }));
     stage::cue(Cue::Run(on));
+}
+
+pub fn running() -> bool {
+    now().running
 }
 
 pub fn rest() {
@@ -100,7 +104,8 @@ pub fn step(app: &str, kind: &str, what: &str, value: Option<&str>) {
 }
 
 pub fn failed(why: &str) {
-    link::say(&json!({ "type": "step", "app": "", "kind": "failed", "what": short(why), "value": null }));
+    let (kind, what) = if gate::stopped() { ("stopped", String::new()) } else { ("failed", short(why)) };
+    link::say(&json!({ "type": "step", "app": "", "kind": kind, "what": what, "value": null }));
 }
 
 pub fn ask(id: u64, app: &str, bundle: &str) {

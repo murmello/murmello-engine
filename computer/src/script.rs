@@ -238,7 +238,7 @@ fn work(script: &str, given: &Value) -> Said {
     match outcome {
         Ok(value) => parts.push(shown(&value)),
         Err(error) => {
-            let error = if gate::stopped() { gate::STOPPED.to_owned() } else { error };
+            let error = if gate::stopped() { gate::why().to_owned() } else { error };
             live::failed(&error);
             parts.push(format!("Stopped: {error}"));
             let done = run.hand.done.join("; ");

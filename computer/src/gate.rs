@@ -5,11 +5,12 @@ use std::time::{Duration, Instant};
 const REACHED_WITHIN: Duration = Duration::from_secs(3);
 const PAUSED_AT_MOST: Duration = Duration::from_secs(40);
 
-pub const STOPPED: &str = "the person stopped this. Don’t try it again now: say where it stands and ask how to go on";
+const STOPPED: &str = "the person stopped this. Don’t try it again now: say where it stands and ask how to go on";
 const HELD: &str =
     "The person stopped your work in their apps. Don’t try it again now: say where it stands and ask how to go on.";
 const OFF: &str =
     "The person has computer use turned off for you in Murmello. Go on without it, or ask them to turn it on.";
+const OUTSIDE: &str = "Murmello starts this for its agents: run on its own, it uses no app.";
 const ALONE: &str = "Murmello’s engine can’t be reached, so whether you may use apps isn’t known. Try again shortly.";
 const TAKEN: &str =
     "The person has taken over the app for now. Wait for them to give it back: tell them what is left to do";
@@ -59,14 +60,17 @@ fn known() -> Option<Access> {
     let (now, _) = TURNED
         .wait_timeout_while(now(), REACHED_WITHIN, |now| now.linked && !now.known)
         .unwrap_or_else(PoisonError::into_inner);
-    (!now.linked || now.known).then_some(now.access)
+    now.known.then_some(now.access)
 }
 
 pub fn on() -> bool {
-    known().is_none_or(|access| access.on)
+    known().is_some_and(|access| access.on)
 }
 
 pub fn begin() -> Result<(), String> {
+    if !now().linked {
+        return Err(OUTSIDE.to_owned());
+    }
     let access = known().ok_or(ALONE)?;
     if !access.on {
         return Err(OFF.to_owned());
@@ -90,6 +94,10 @@ pub fn stopped() -> bool {
     STOP.load(SeqCst)
 }
 
+pub fn why() -> &'static str {
+    if now().access.on { STOPPED } else { OFF }
+}
+
 pub fn pass() -> Result<Duration, String> {
     let started = Instant::now();
     let (now, waited) = TURNED
@@ -98,7 +106,7 @@ pub fn pass() -> Result<Duration, String> {
     let off = !now.access.on;
     drop(now);
     if stopped() {
-        return Err(STOPPED.to_owned());
+        return Err(why().to_owned());
     }
     if off {
         return Err(OFF.to_owned());
