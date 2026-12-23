@@ -107,9 +107,7 @@ fn ask(name: &str, bundle: &str) -> Option<u64> {
 }
 
 pub fn may_use(bundle: &str, name: &str) -> Result<(), String> {
-    let own = [bundle, name].contains(&OWN)
-        || bundle.starts_with("io.github.murmello")
-        || bundle.contains(".murmur");
+    let own = [bundle, name].contains(&OWN) || bundle.starts_with("io.github.murmello") || bundle.contains(".murmur");
     if own || NEVER.contains(&bundle) {
         return Err(format!("{name} is off limits here, and asking again won’t change it"));
     }
