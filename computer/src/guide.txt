@@ -1,0 +1,20 @@
+Works the apps on this Mac behind what the person is doing: their pointer, keyboard and front window stay theirs.
+
+Write one script for as much of the task as you can see ahead. It runs here, waits by itself for each control to be there, checks that text arrived, and answers with what changed. Come back only when you need to read something before you can decide.
+
+const app = open('Notes')              an app by name or bundle id; open('Safari', {file: 'https://…'}), {window: 'title'}; a pid works too
+app.look()                             the window as text; look('words') only the lines with those words
+app.press('Save')                      a button, link, tab, row, menu item; several: press(['1', '2'])
+app.fill({Name: 'Ada', Terms: true})   fields by label; true or false ticks a box; fill('Name', 'Ada') for one
+app.choose('Country', 'Peru')          a choice from a list
+app.type('text', 'Field')              adds to what is there; without a field, types where the app has its cursor
+app.key('cmd+s', 'return')
+app.menu('File', 'Export…')
+app.wait('Saved')                      until it says so; {gone: true} until it doesn't; {seconds: 30}
+app.read('Total')                      the lines with those words, as a list; app.value('Total') one value
+app.scroll('Row 90'), app.scroll(1)
+app.open('report.pdf')                 double press
+app.picture(), app.click(x, y)         only for what has no text: a picture of the window, and a click at its pixels
+
+Names match by label, whole or in part. When several match, add {in: 'words in the same row or group'}, {nth: 2} or {role: 'button'}.
+Plain JavaScript, with loops and conditions; `return` or console.log what you want to read. Every call throws when it can't be done, and says what is there instead.
