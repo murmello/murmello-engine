@@ -19,26 +19,28 @@ pub struct Place {
 
 struct Now {
     place: Option<Place>,
+    round: Option<(u32, f64)>,
     running: bool,
 }
 
-static NOW: Mutex<Now> = Mutex::new(Now { place: None, running: false });
+static NOW: Mutex<Now> = Mutex::new(Now { place: None, round: None, running: false });
 
 fn now() -> MutexGuard<'static, Now> {
     NOW.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn placed(place: &Place) -> Value {
+fn placed(place: &Place, round: Option<(u32, f64)>) -> Value {
+    let radius = round.filter(|(window, _)| *window == place.window).map(|(_, radius)| radius);
     json!({
         "type": "window", "app": place.app, "title": place.title,
-        "width": place.frame.w, "height": place.frame.h,
+        "width": place.frame.w, "height": place.frame.h, "radius": radius,
     })
 }
 
 pub fn again() {
     let now = now();
     if let Some(place) = &now.place {
-        link::say(&placed(place));
+        link::say(&placed(place, now.round));
     }
     link::say(&json!({ "type": "run", "on": now.running }));
 }
@@ -70,7 +72,7 @@ pub fn place(place: Place) {
     if now.place.as_ref() == Some(&place) {
         return;
     }
-    link::say(&placed(&place));
+    link::say(&placed(&place, now.round));
     if now.place.as_ref().is_none_or(|before| before.window != place.window) {
         eyes::window(place.window);
         stage::cue(Cue::Window { id: place.window, app: place.app.clone() });
@@ -79,6 +81,7 @@ pub fn place(place: Place) {
 }
 
 pub fn round(window: u32, radius: f64) {
+    now().round = Some((window, radius));
     link::say(&json!({ "type": "round", "radius": radius }));
     stage::cue(Cue::Round(window, radius));
 }

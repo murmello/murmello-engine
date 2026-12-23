@@ -310,7 +310,8 @@ impl Computer {
         let kind = words["type"].as_str().unwrap_or("");
         match kind {
             "window" => {
-                let radius = live.window.as_ref().map_or(0.0, |window| window.radius);
+                let before = live.window.as_ref().map_or(0.0, |window| window.radius);
+                let radius = words["radius"].as_f64().map_or(before, |radius| radius.clamp(0.0, 60.0));
                 if live.window.as_ref().is_none_or(|window| words["app"] != window.app.as_str()) {
                     live.pointer = None;
                 }
