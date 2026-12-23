@@ -523,10 +523,12 @@ impl View {
             let suits = match purpose {
                 For::Fill => FIELDS.contains(&role) || role == "PopUpButton",
                 For::Press => PRESSED.contains(&role),
-                For::Any | For::Seen => role != "Window",
+                For::Any => FIELDS.contains(&role) || PRESSED.contains(&role),
+                For::Seen => role != "Window",
             };
-            let fallback =
-                purpose == For::Press && matches!(role, "Row" | "Cell" | "StaticText" | "Image" | "Group" | "Heading");
+            let fallback = (purpose == For::Any && role != "Window")
+                || (purpose == For::Press
+                    && matches!(role, "Row" | "Cell" | "StaticText" | "Image" | "Group" | "Heading"));
             if !suits && !fallback && query.role.is_none() {
                 continue;
             }
