@@ -27,6 +27,7 @@ const SETTLES: Duration = Duration::from_secs(6);
 const ASKED_WITHIN: Duration = Duration::from_secs(10);
 const TOOL_WITHIN: u64 = 120;
 const SERVER: &str = "computer";
+const OWN_SERVER: &str = "mcp__computer-use";
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Choices {
@@ -579,7 +580,8 @@ async fn extra(engine: &Engine, agent: &AgentRecord, word: &str) -> Option<Extra
             std::fs::create_dir_all(&folder).ok()?;
             crate::drivers::write_private(&file, words.to_string().as_bytes()).ok()?;
             let file = std::path::absolute(file).ok()?;
-            Some(Extra { flags: vec![format!("--mcp-config={}", file.display())], environment: None })
+            let flags = vec![format!("--disallowedTools={OWN_SERVER}"), format!("--mcp-config={}", file.display())];
+            Some(Extra { flags, environment: None })
         }
         "codex" => {
             let environment: Vec<String> =

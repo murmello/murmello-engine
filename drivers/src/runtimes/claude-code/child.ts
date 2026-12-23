@@ -784,6 +784,7 @@ function shellTools(
       'mcp__murmello__widget_guide',
       'mcp__murmello__show_widget',
     ],
+    ...(computer ? { disallowedTools: ['mcp__computer-use'] } : {}),
   };
 }
 
