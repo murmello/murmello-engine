@@ -104,6 +104,22 @@ pub struct Activity {
     pub since: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ComputerState {
+    Working,
+    Asking,
+    Paused,
+    Stopped,
+    Resting,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ComputerUse {
+    pub app: String,
+    pub state: ComputerState,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentRecord {
@@ -135,6 +151,8 @@ pub struct AgentRecord {
     pub ended_at: Option<String>,
     #[serde(default)]
     pub unlanded: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<ComputerUse>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

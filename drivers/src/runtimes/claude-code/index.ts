@@ -1,7 +1,7 @@
 import type { Runtime } from '../../runtime.js';
 import { engineVariables } from '../../shells.js';
 import { check } from './check.js';
-import { libraryVariable, runChild, sandboxVariable, workspaceVariable } from './child.js';
+import { computerVariable, libraryVariable, runChild, sandboxVariable, workspaceVariable } from './child.js';
 import { withheldCommands } from './commands.js';
 import { builtIn } from './copy.js';
 import { ClaudeDriver } from './driver.js';
@@ -63,6 +63,7 @@ export const claudeCode: Runtime = {
         ...(given.sandbox ? { [sandboxVariable]: JSON.stringify(given.sandbox.hidden) } : {}),
         ...(given.library ? { [libraryVariable]: given.library } : {}),
         ...(given.workspace ? { [workspaceVariable]: '1' } : {}),
+        ...(given.computer ? { [computerVariable]: JSON.stringify(given.computer) } : {}),
       },
       make: (config, on) => new ClaudeDriver(config, on),
     };

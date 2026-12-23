@@ -223,6 +223,7 @@ pub(super) async fn make_on(
         ended_at: None,
         unlanded: None,
         profile,
+        computer: None,
     };
     save(engine, &mut agent);
     if agent.command.is_none() {

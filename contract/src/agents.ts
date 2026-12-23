@@ -23,6 +23,8 @@ export const recordRevision = z.number().int().min(0).max(Number.MAX_SAFE_INTEGE
 
 export const agentStates = ['created', 'starting', 'running', 'waiting-user', 'idle', 'failed', 'ended'] as const;
 
+export const computerStates = ['working', 'asking', 'paused', 'stopped', 'resting'] as const;
+
 export const worktreeFinishes = ['ask', 'turn', 'keep'] as const;
 
 export const branchName = z
@@ -172,6 +174,18 @@ export const agentRecord = named(
       .describe(
         'What an ended agent’s worktree holds that removing it would lose, or lose sight of: `changes` never committed, else `commits` its base doesn’t have. Read when it ends and every hour after; one that holds either is kept. Null or absent: nothing, or it hasn’t ended',
       ),
+    computer: z
+      .object({
+        app: z.string().describe('The app it uses, used last, or asks to use'),
+        state: z
+          .enum(computerStates)
+          .describe(
+            'It works in the app; asks the person to be let; waits while they have the app; was stopped by them; or has used it and rests',
+          ),
+      })
+      .nullable()
+      .optional()
+      .describe('What it does in the apps on this computer; null or absent when it has used none since it started'),
   }),
   'AgentRecord',
   'An agent on this machine.',

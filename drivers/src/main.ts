@@ -34,6 +34,9 @@ const config = z
     defaultMode: z.string(),
     sandbox: z.literal(true).optional(),
     workspace: z.literal(true).optional(),
+    computer: z
+      .object({ command: z.string(), args: z.array(z.string()), env: z.record(z.string(), z.string()) })
+      .optional(),
     start: z.object({ mode: z.string().optional(), model: z.string().optional(), effort: z.string().optional() }),
   })
   .strict();
@@ -74,6 +77,7 @@ async function host(path: string) {
     ...(given.sandbox ? { sandbox: { hidden: [dirname(given.engine.file)] } } : {}),
     ...(given.library ? { library: given.library } : {}),
     ...(given.workspace ? { workspace: true as const } : {}),
+    ...(given.computer ? { computer: given.computer } : {}),
   });
   const asked = given.start.mode;
   const initialMode = asked && given.modes.some((mode) => mode.id === asked) ? asked : given.defaultMode;

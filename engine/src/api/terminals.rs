@@ -235,7 +235,8 @@ async fn open(
             return;
         };
         let status_folder = with_status.then(|| engine.terminals.folders.join(&id).join(&name));
-        relay(socket, &caller, &holder, cols, rows, status_folder).await;
+        let person = (name == terminal_agents::NAME).then_some((&engine, id.as_str()));
+        relay(socket, &caller, &holder, cols, rows, status_folder, person).await;
     })
 }
 
@@ -264,6 +265,7 @@ async fn relay(
     cols: u16,
     rows: u16,
     status_folder: Option<PathBuf>,
+    person: Option<(&Arc<Engine>, &str)>,
 ) {
     let Ok(stream) = UnixStream::connect(holder).await else { return };
     let (mut from_holder, mut to_holder) = stream.into_split();
@@ -297,6 +299,9 @@ async fn relay(
             },
             received = socket.recv() => match received {
                 Some(Ok(Message::Binary(bytes))) => {
+                    if let Some((engine, agent)) = person.filter(|_| bytes.contains(&b'\r')) {
+                        crate::computer::go_on(engine, agent).await;
+                    }
                     if to_holder.write_all(&terminals::input_frame(&bytes)).await.is_err() {
                         return;
                     }

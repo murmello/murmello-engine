@@ -64,6 +64,7 @@ async fn run(data: std::path::PathBuf) -> Result<(), String> {
     let level = tokio::sync::watch::Sender::new(level);
     let tool_servers = crate::tool_servers::ToolServers::default();
     let sign_ins = crate::profiles::SignIns::default();
+    let computer = crate::computer::Computer::open(&store, &data);
     let engine = Arc::new(Engine {
         store,
         events,
@@ -76,7 +77,9 @@ async fn run(data: std::path::PathBuf) -> Result<(), String> {
         approvals,
         tool_servers,
         sign_ins,
+        computer,
     });
+    crate::computer::start(&engine);
     tokio::spawn(crate::drivers::pick_up(engine.clone()));
     crate::drivers::ask_models();
     crate::updates::start();

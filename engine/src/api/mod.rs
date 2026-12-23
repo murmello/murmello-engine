@@ -1,4 +1,5 @@
 mod agents;
+mod computer;
 mod conversation;
 mod engine;
 mod files;
@@ -44,6 +45,7 @@ pub struct Engine {
     pub approvals: std::sync::Mutex<std::collections::HashMap<String, serde_json::Value>>,
     pub tool_servers: crate::tool_servers::ToolServers,
     pub sign_ins: crate::profiles::SignIns,
+    pub computer: crate::computer::Computer,
 }
 
 pub type Shared = State<Arc<Engine>>;
@@ -155,6 +157,10 @@ const NEEDS: &[(&str, &str, &[Scope])] = &[
     ("GET", "/v1/agents/{}/ports/{}/stream", &[Scope::Terminal]),
     ("*", "/v1/hooks/**", &[Scope::Admin]),
     ("*", "/v1/tool-servers", &[Scope::Admin]),
+    ("GET", "/v1/computer", &[Scope::Read]),
+    ("*", "/v1/computer/**", &[Scope::Admin]),
+    ("PUT", "/v1/agents/{}/computer", &[Scope::Admin]),
+    ("POST", "/v1/agents/{}/computer/answer", &[Scope::Answer]),
     ("*", "/v1/runtimes/{}/update", &[Scope::Admin]),
     ("PUT", "/v1/remote", &[Scope::Admin]),
     ("POST", "/v1/agents", &[Scope::Start]),
@@ -222,6 +228,7 @@ pub fn router(engine: Arc<Engine>) -> Router {
         .merge(tool_servers::routes())
         .merge(profiles::routes())
         .merge(workspace::routes())
+        .merge(computer::routes())
         .fallback(not_found)
         .layer(middleware::from_fn_with_state(engine.clone(), checked))
         .with_state(engine)

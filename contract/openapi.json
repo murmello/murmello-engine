@@ -3,7 +3,7 @@
   "info": {
     "title": "Murmello engine API",
     "description": "Every route an app uses on a machine’s Murmello engine: its agents and their conversation, terminals, ports, files, git and worktree; the coding agents installed; and its events. A refusal is `{ error: code }` with its status; each response lists its codes in x-codes. A WebSocket route says what its connection carries in x-websocket.",
-    "version": "2.2"
+    "version": "2.3"
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
   "components": {
@@ -304,6 +304,38 @@
                 "type": "null"
               }
             ]
+          },
+          "computer": {
+            "description": "What it does in the apps on this computer; null or absent when it has used none since it started",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string",
+                    "description": "The app it uses, used last, or asks to use"
+                  },
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "working",
+                      "asking",
+                      "paused",
+                      "stopped",
+                      "resting"
+                    ],
+                    "description": "It works in the app; asks the person to be let; waits while they have the app; was stopped by them; or has used it and rests"
+                  }
+                },
+                "required": [
+                  "app",
+                  "state"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -368,6 +400,30 @@
           "path",
           "base",
           "branch"
+        ]
+      },
+      "AllowedApp": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its bundle id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "until": {
+            "description": "When it is asked about again; null for one always allowed",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "until"
         ]
       },
       "Approval": {
@@ -547,6 +603,351 @@
           "name",
           "scopes",
           "agent"
+        ]
+      },
+      "ComputerAccess": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "Whether agents may use this computer’s apps; off until the person turns it on"
+          },
+          "available": {
+            "type": "boolean",
+            "description": "Whether this computer can: a Mac, with the engine’s computer driver beside it"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "accessibility": {
+                    "type": "boolean",
+                    "description": "Reading windows and pressing what is in them"
+                  },
+                  "screen": {
+                    "type": "boolean",
+                    "description": "Seeing windows: the live picture, and an agent’s own when text isn’t enough"
+                  }
+                },
+                "required": [
+                  "accessibility",
+                  "screen"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the system lets the engine do; null when it isn’t available"
+          },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AllowedApp"
+            }
+          }
+        },
+        "required": [
+          "on",
+          "available",
+          "permissions",
+          "apps"
+        ]
+      },
+      "ComputerAnswer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "answer": {
+            "type": "string",
+            "enum": [
+              "hour",
+              "always",
+              "no"
+            ],
+            "description": "For an hour, from now on, or not"
+          }
+        },
+        "required": [
+          "id",
+          "answer"
+        ],
+        "additionalProperties": false
+      },
+      "ComputerAppMessage": {},
+      "ComputerChoice": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "additionalProperties": false
+      },
+      "ComputerFrame": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "state"
+              },
+              "on": {
+                "type": "boolean",
+                "description": "Whether agents may use this computer’s apps"
+              },
+              "allowed": {
+                "type": "boolean",
+                "description": "Whether this one may, once agents may"
+              },
+              "available": {
+                "type": "boolean"
+              },
+              "linked": {
+                "type": "boolean",
+                "description": "Whether it has the tool: false for one started before agents were let, until it is started again"
+              },
+              "running": {
+                "type": "boolean",
+                "description": "A script of it runs now"
+              },
+              "state": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "working",
+                      "asking",
+                      "paused",
+                      "stopped",
+                      "resting"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "As its record says; null before it used an app"
+              },
+              "window": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "app": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "width": {
+                        "type": "number"
+                      },
+                      "height": {
+                        "type": "number"
+                      },
+                      "radius": {
+                        "type": "number",
+                        "description": "How round its corners are"
+                      }
+                    },
+                    "required": [
+                      "app",
+                      "title",
+                      "width",
+                      "height",
+                      "radius"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The window it works in, in points"
+              },
+              "pointer": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "x": {
+                        "type": "number"
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "x",
+                      "y"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Where in that window it last pointed, from its top left"
+              },
+              "asking": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "app": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "app"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The app it waits to be let use, which `answerComputerQuestion` answers"
+              }
+            },
+            "required": [
+              "type",
+              "on",
+              "allowed",
+              "available",
+              "linked",
+              "running",
+              "state",
+              "window",
+              "pointer",
+              "asking"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "steps"
+              },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ComputerStep"
+                }
+              }
+            },
+            "required": [
+              "type",
+              "steps"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "pointer"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              },
+              "press": {
+                "type": "boolean",
+                "description": "Whether it presses there"
+              }
+            },
+            "required": [
+              "type",
+              "x",
+              "y",
+              "press"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "ping"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          }
+        ]
+      },
+      "ComputerPermissionRequest": {
+        "type": "object",
+        "properties": {
+          "permission": {
+            "type": "string",
+            "enum": [
+              "accessibility",
+              "screen"
+            ]
+          }
+        },
+        "required": [
+          "permission"
+        ],
+        "additionalProperties": false
+      },
+      "ComputerStep": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Counts up for this agent"
+          },
+          "at": {
+            "type": "string"
+          },
+          "app": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "What it did: `open`, `look`, `read`, `press`, `open_item`, `tick`, `untick`, `fill`, `type`, `key`, `choose`, `menu`, `replace`, `click`, `scroll`, `wait`, `picture`, `failed`, `stopped`"
+          },
+          "what": {
+            "type": "string",
+            "description": "The control, key, menu or words it was done to; for `failed`, why"
+          },
+          "value": {
+            "description": "What was typed or chosen",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "n",
+          "at",
+          "app",
+          "kind",
+          "what",
+          "value"
         ]
       },
       "ConversationEvents": {
@@ -5768,6 +6169,480 @@
             "x-codes": [
               "request_too_large",
               "attachment_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/computer": {
+      "get": {
+        "operationId": "watchComputer",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "What an agent does in the apps on this computer, live",
+        "description": "A WebSocket, engine to app. First `state` as it is and `steps` with the newest 200; then each as it changes, `steps` with the new ones alone. The window it works in is pictured while a connection is open, also while other windows cover it. A `ping` every 25 s.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "The connection is upgraded to a WebSocket"
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found: No agent has that id",
+            "x-codes": [
+              "agent_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        },
+        "x-websocket": {
+          "app": {
+            "$ref": "#/components/schemas/ComputerAppMessage"
+          },
+          "server": {
+            "$ref": "#/components/schemas/ComputerFrame"
+          },
+          "binary": "A picture of the window, a whole JPEG each time it changes; the newest alone to an app that falls behind",
+          "closes": {
+            "4403": "The caller may no longer read here"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setAgentComputer",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "Lets one agent use the apps on this computer, or not",
+        "description": "Needs `admin`. Every agent may, once agents may, until this says otherwise.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Lets one agent use the apps on this computer, or not"
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found: No agent has that id",
+            "x-codes": [
+              "agent_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/computer/{act}": {
+      "post": {
+        "operationId": "actOnComputer",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "Stops, pauses or shows what an agent does in an app",
+        "description": "`stop` ends what it does at the next step and has it told so; it uses no app again until its next turn, or `continue`. `pause` holds it where it is while the person works in the app, `resume` lets it go on. `show` brings the window it works in to the front.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "act",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "stop",
+                "continue",
+                "pause",
+                "resume",
+                "show"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Stops, pauses or shows what an agent does in an app"
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found: No agent has that id",
+            "x-codes": [
+              "agent_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/agents/{id}/computer/answer": {
+      "post": {
+        "operationId": "answerComputerQuestion",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "Answers an agent that asks to use an app",
+        "description": "The same question is on the computer’s own screen: the first answer counts.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^agt-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerAnswer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Answers an agent that asks to use an app"
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "agent_not_found: No agent has that id",
+            "x-codes": [
+              "agent_not_found"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "question_answered: It asks nothing of that id now",
+            "x-codes": [
+              "question_answered"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
             ],
             "content": {
               "application/json": {
@@ -14145,6 +15020,403 @@
               "merge_failed",
               "update_failed",
               "agent_busy"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/computer": {
+      "get": {
+        "operationId": "readComputerAccess",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "Whether agents may use the apps on this computer, and which",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Whether agents may use the apps on this computer, and which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerAccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setComputerAccess",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "Lets agents use the apps on this computer, or no longer",
+        "description": "Needs `admin`. Turned off, what runs stops at once and an agent that has the tool sees it no more. Turned on, agents started from then on are given it: those of a coding agent that takes a tool server as it starts. A sandboxed one is never given it.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Lets agents use the apps on this computer, or no longer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerAccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "computer_unavailable: This computer has no driver for it",
+            "x-codes": [
+              "computer_unavailable"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/computer/apps/{app}": {
+      "delete": {
+        "operationId": "forgetAllowedApp",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "Has agents ask again before they use an app",
+        "description": "Needs `admin`.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Has agents ask again before they use an app"
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "request_too_large: The body is larger than the route takes",
+            "x-codes": [
+              "request_too_large"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "internal_error: The engine failed in a way it has no code for",
+            "x-codes": [
+              "internal_error"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/computer/permissions": {
+      "post": {
+        "operationId": "requestComputerPermission",
+        "tags": [
+          "Computer use"
+        ],
+        "summary": "Asks the system for a permission computer use needs",
+        "description": "Needs `admin`. The system asks the person on the computer’s own screen, and its settings open where the permission is given.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerPermissionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Asks the system for a permission computer use needs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerAccess"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: A path parameter, the query or the body is not what the route declares",
+            "x-codes": [
+              "invalid_request"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: No valid bearer token",
+            "x-codes": [
+              "unauthorized"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: The caller may not do this here (as this machine’s level says, for another computer), or it is bound to another agent",
+            "x-codes": [
+              "forbidden"
+            ],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Refusal"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "computer_unavailable: This computer has no driver for it",
+            "x-codes": [
+              "computer_unavailable"
             ],
             "content": {
               "application/json": {

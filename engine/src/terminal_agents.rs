@@ -23,7 +23,8 @@ pub async fn lock() -> MutexGuard<'static, ()> {
 pub async fn start(engine: &Engine, agent: &AgentRecord) -> Result<(), String> {
     let Some(command) = agent.command.as_deref() else { return Err("no_command".to_owned()) };
     let folder = crate::drivers::workplace(agent);
-    terminals::ensure(&engine.terminals, &agent.id, NAME, &folder, Some(command), COLS, ROWS).await.map(drop)
+    let command = crate::computer::given(engine, agent, command).await;
+    terminals::ensure(&engine.terminals, &agent.id, NAME, &folder, Some(&command), COLS, ROWS).await.map(drop)
 }
 
 pub async fn stop(engine: &Engine, agent: &str) {
@@ -45,6 +46,7 @@ pub fn watch(engine: Arc<Engine>) {
                 let found = terminals::list(&engine.terminals, &agent.id).await;
                 let before = serde_json::to_value(&agent).ok();
                 follow(&mut agent, &found);
+                agent.computer = engine.computer.summary(&agent.id);
                 if serde_json::to_value(&agent).ok() == before {
                     continue;
                 }

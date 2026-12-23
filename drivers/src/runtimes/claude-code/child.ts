@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type * as claudeSdk from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import type { ComputerServer } from '../../runtime.js';
 import { engineFrom, listShells, readShell, readShellCommands, shellToolText } from '../../shells.js';
 import { type GivenServer, givenServers } from '../../tool-servers.js';
 import { widgetBytes, widgetGuide, widgetToolText } from '../../widgets.js';
@@ -49,6 +50,7 @@ export const sandboxVariable = 'MURMELLO_SANDBOX_HIDDEN';
 export const libraryVariable = 'MURMELLO_CLAUDE_LIBRARY';
 export const plainVariable = 'MURMELLO_CLAUDE_PLAIN';
 export const workspaceVariable = 'MURMELLO_WORKSPACE_AGENT';
+export const computerVariable = 'MURMELLO_COMPUTER_SERVER';
 
 async function gitFolder(cwd: string): Promise<string | null> {
   try {
@@ -709,6 +711,7 @@ function shellTools(
   sdk: typeof claudeSdk,
   engine: NonNullable<ReturnType<typeof engineFrom>>,
   workspace: boolean,
+  computer: ComputerServer | null,
 ): Record<string, unknown> {
   const others = workspace ? workspaceTools(sdk, engine) : { tools: [], allowed: [] };
   const server = sdk.createSdkMcpServer({
@@ -771,8 +774,9 @@ function shellTools(
     ],
   });
   return {
-    mcpServers: { murmello: server },
+    mcpServers: { murmello: server, ...(computer ? { computer: { type: 'stdio', ...computer } } : {}) },
     allowedTools: [
+      ...(computer ? ['mcp__computer__computer_look'] : []),
       'mcp__murmello__list_shells',
       'mcp__murmello__read_shell',
       'mcp__murmello__read_shell_commands',
@@ -897,11 +901,13 @@ export async function runChild() {
   delete environment[plainVariable];
   const workspace = environment[workspaceVariable] !== undefined;
   delete environment[workspaceVariable];
+  const computer = environment[computerVariable] ? (JSON.parse(environment[computerVariable]) as ComputerServer) : null;
+  delete environment[computerVariable];
   const following = engine ? follow(engine) : null;
   const child = new ClaudeChild(
     sdk as unknown as ClaudeSdk,
     environment,
-    engine && following ? { ...shellTools(sdk, engine, workspace), hooks: following.hooks } : {},
+    engine && following ? { ...shellTools(sdk, engine, workspace, computer), hooks: following.hooks } : {},
     (message) => {
       process.stdout.write(`${JSON.stringify(message)}\n`);
     },

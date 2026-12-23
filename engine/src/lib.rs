@@ -1,6 +1,7 @@
 pub mod api;
 pub mod autostart;
 pub mod command;
+pub mod computer;
 pub mod drivers;
 pub mod ended;
 pub mod events;

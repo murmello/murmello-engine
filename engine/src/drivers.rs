@@ -220,6 +220,7 @@ pub async fn ensure(engine: &Engine, agent: &AgentRecord) -> Result<(), String> 
         "sandbox": agent.sandbox.then_some(true),
         "workspace": (agent.profile.as_deref() == Some(crate::profiles::WORKSPACE)).then_some(true),
         "models": offered,
+        "computer": crate::computer::server(engine, agent),
         "environment": environment,
         "start": {
             "mode": start.mode,
@@ -263,7 +264,7 @@ pub async fn ensure(engine: &Engine, agent: &AgentRecord) -> Result<(), String> 
     }
 }
 
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+pub fn write_private(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     let written = path.with_extension("json.new");

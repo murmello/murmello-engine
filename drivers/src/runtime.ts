@@ -49,4 +49,7 @@ export type Launch = {
   sandbox?: { hidden: string[] };
   library?: string;
   workspace?: true;
+  computer?: ComputerServer;
 };
+
+export type ComputerServer = { command: string; args: string[]; env: Record<string, string> };

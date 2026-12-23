@@ -117,6 +117,7 @@ async fn fork(
         profile: source.profile.clone(),
         ended_at: None,
         unlanded: None,
+        computer: None,
     };
     save(&engine, &mut agent);
     engine.store.put_agent_start(&agent.id, &engine.store.agent_start(&source.id).unwrap_or_default());
