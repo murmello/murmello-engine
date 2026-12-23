@@ -521,6 +521,10 @@ pub async fn go_on(engine: &Engine, id: &str) {
     }
 }
 
+fn in_turn(engine: &Engine, id: &str) -> bool {
+    engine.store.agent(id).is_some_and(|agent| matches!(agent.state, AgentState::Running | AgentState::WaitingUser))
+}
+
 pub fn agents(engine: &Engine) -> Vec<Value> {
     let agents = engine.store.agents();
     let live = held(&engine.computer.live);
@@ -740,6 +744,9 @@ async fn listen(engine: &Arc<Engine>, id: &str, link: u64, reading: &mut OwnedRe
                 let (engine, id) = (engine.clone(), id.to_owned());
                 tokio::spawn(async move {
                     tokio::time::sleep(SETTLES).await;
+                    if in_turn(&engine, &id) {
+                        return;
+                    }
                     engine.computer.settles(&id, runs);
                     shown(&engine, &id).await;
                 });
@@ -799,7 +806,10 @@ pub fn start(engine: &Arc<Engine>) {
             let id = said.frame["agent"]["id"].as_str().or_else(|| said.frame["id"].as_str()).unwrap_or("");
             match said.frame["type"].as_str().unwrap_or("") {
                 "agent.turn.started" => go_on(&engine, id).await,
-                "agent.turn.ended" => engine.computer.rests(id),
+                "agent.turn.ended" | "agent.failed" => {
+                    engine.computer.rests(id);
+                    shown(&engine, id).await;
+                }
                 "agent.ended" => engine.computer.forget(id),
                 "agent.removed" => engine.computer.removed(&engine.store, id),
                 _ => {}
